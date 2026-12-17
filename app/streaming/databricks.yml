@@ -1,23 +1,108 @@
-# Scaffold for Phase 2. Targets are filled in after the Databricks workspace is provisioned via Bicep.
+# Databricks Asset Bundle — workspace jobs, secret scope, PySpark streaming workload.
+# Fill variables after Bicep deploy (see README.md).
+
 bundle:
   name: taxicab-streaming
 
 variables:
+  workspace_host:
+    description: Azure Databricks workspace URL (https://adb-....azuredatabricks.net).
+    default: ""
+  key_vault_id:
+    description: ARM resource ID of the project Key Vault.
+    default: ""
+  key_vault_dns:
+    description: Key Vault DNS name (https://<name>.vault.azure.net/).
+    default: ""
+  storage_account:
+    description: ADLS Gen2 account for the processed medallion filesystem.
+    default: ""
+  secret_scope_name:
+    description: Databricks secret scope backed by Key Vault.
+    default: taxicab-kv
   trigger_interval:
-    description: Structured Streaming micro-batch trigger (e.g. 10 seconds).
+    description: Structured Streaming micro-batch trigger.
     default: 10 seconds
+  max_events_per_trigger:
+    description: Cap events per micro-batch (backpressure knob).
+    default: "10000"
+  watermark_delay:
+    description: Watermark delay for stateful silver/gold paths.
+    default: 10 minutes
+  shuffle_partitions:
+    description: spark.sql.shuffle.partitions for the job run.
+    default: "8"
+  cluster_min_workers:
+    description: Autoscaling floor for the job cluster.
+    default: 1
+  cluster_max_workers:
+    description: Autoscaling ceiling for the job cluster.
+    default: 4
 
 targets:
   dev:
     mode: development
     default: true
     workspace:
-      # Set host after first Bicep deploy, or use DATABRICKS_HOST in CI.
-      host: https://adb-placeholder.azuredatabricks.net
+      host: ${var.workspace_host}
+    variables:
+      # Override via CLI, e.g. databricks bundle deploy -t dev --var workspace_host=...
+      workspace_host: ${var.workspace_host}
+      key_vault_id: ${var.key_vault_id}
+      key_vault_dns: ${var.key_vault_dns}
+      storage_account: ${var.storage_account}
 
-# resources:
-#   jobs:
-#     medallion_stream:
-#       name: taxicab-medallion-stream
-#       job_clusters: ...
-#       tasks: ...
+resources:
+  secret_scopes:
+    taxicab_kv:
+      name: ${var.secret_scope_name}
+      backend_type: AZURE_KEYVAULT
+      keyvault_metadata:
+        resource_id: ${var.key_vault_id}
+        dns_name: ${var.key_vault_dns}
+
+  jobs:
+    medallion_stream:
+      name: taxicab-medallion-stream
+      parameters:
+        - name: trigger_interval
+          default: ${var.trigger_interval}
+        - name: max_events_per_trigger
+          default: ${var.max_events_per_trigger}
+        - name: watermark_delay
+          default: ${var.watermark_delay}
+        - name: shuffle_partitions
+          default: ${var.shuffle_partitions}
+      job_clusters:
+        - job_cluster_key: stream_cluster
+          new_cluster:
+            spark_version: 15.4.x-scala2.12
+            node_type_id: Standard_DS3_v2
+            autoscale:
+              min_workers: ${var.cluster_min_workers}
+              max_workers: ${var.cluster_max_workers}
+            spark_conf:
+              spark.databricks.delta.preview.enabled: "true"
+            custom_tags:
+              project: taxicab-streaming
+              purpose: medallion-stream
+      tasks:
+        - task_key: medallion_stream
+          job_cluster_key: stream_cluster
+          spark_python_task:
+            python_file: ./src/medallion_stream.py
+            parameters:
+              - --secret-scope
+              - ${var.secret_scope_name}
+              - --storage-account
+              - ${var.storage_account}
+              - --filesystem
+              - processed
+              - --trigger-interval
+              - "{{job.parameters.trigger_interval}}"
+              - --max-events-per-trigger
+              - "{{job.parameters.max_events_per_trigger}}"
+              - --watermark-delay
+              - "{{job.parameters.watermark_delay}}"
+              - --shuffle-partitions
+              - "{{job.parameters.shuffle_partitions}}"

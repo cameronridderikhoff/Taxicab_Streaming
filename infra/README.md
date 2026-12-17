@@ -16,15 +16,17 @@ infra/
       security.bicep     # Key Vault (RBAC)
       storage.bicep      # ADLS Gen2 storage account
       messaging.bicep    # Service Bus Premium namespace + topic + subscriptions
+      iot.bicep          # IoT Hub, simulator device, route -> Service Bus, KV secrets
+      databricks.bicep   # Standard workspace (Premium only if Phase 3 VNet injection)
     parameters/
       dev.bicepparam     # Dev environment parameters
 ```
 
-## Phase 1 scope
+Databricks jobs and secret scopes: [app/streaming/README.md](../app/streaming/README.md).
 
-This phase provisions the foundation only. Public network access is intentionally
-left enabled for bootstrap and is locked down in Phase 3 (Private Endpoints).
-IoT Hub and the simulator deployment arrive in later phases.
+## Phase 1–2 scope
+
+Foundation plus **ingestion**: IoT Hub (Event Hubs-compatible endpoint + route to `taxi-trips`), Key Vault secrets, **Standard** Databricks workspace with storage access. Public network access stays enabled until Phase 3. The simulator app (Phase 4) uses `iot-device-connection-string` from Key Vault.
 
 ## Prerequisites
 

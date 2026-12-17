@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "13279097333390824396"
+      "templateHash": "13347131124619857298"
     }
   },
   "parameters": {
@@ -44,6 +44,17 @@
         "description": "Service Bus Premium messaging units (1, 2, 4, 8, 16)."
       }
     },
+    "databricksWorkspaceSku": {
+      "type": "string",
+      "defaultValue": "standard",
+      "allowedValues": [
+        "standard",
+        "premium"
+      ],
+      "metadata": {
+        "description": "Databricks workspace SKU (standard unless Phase 3 VNet injection sets Premium automatically)."
+      }
+    },
     "addressSpace": {
       "type": "string",
       "defaultValue": "10.20.0.0/16",
@@ -73,6 +84,13 @@
       "type": "Microsoft.Resources/resourceGroups",
       "apiVersion": "2024-03-01",
       "name": "[format('rg-{0}', variables('namePrefix'))]",
+      "location": "[parameters('location')]",
+      "tags": "[variables('mergedTags')]"
+    },
+    {
+      "type": "Microsoft.Resources/resourceGroups",
+      "apiVersion": "2024-03-01",
+      "name": "[format('rg-dbw-{0}-{1}', variables('namePrefix'), variables('suffix'))]",
       "location": "[parameters('location')]",
       "tags": "[variables('mergedTags')]"
     },
@@ -388,7 +406,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "17024685501412468982"
+              "templateHash": "9341543841500720785"
             }
           },
           "parameters": {
@@ -509,6 +527,10 @@
             "keyVaultId": {
               "type": "string",
               "value": "[resourceId('Microsoft.KeyVault/vaults', format('kv-{0}-{1}', parameters('namePrefix'), parameters('suffix')))]"
+            },
+            "keyVaultName": {
+              "type": "string",
+              "value": "[format('kv-{0}-{1}', parameters('namePrefix'), parameters('suffix'))]"
             },
             "keyVaultUri": {
               "type": "string",
@@ -680,7 +702,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "6940010771995673801"
+              "templateHash": "7258719495088748152"
             }
           },
           "parameters": {
@@ -776,6 +798,19 @@
               ]
             },
             {
+              "type": "Microsoft.ServiceBus/namespaces/topics/authorizationRules",
+              "apiVersion": "2022-10-01-preview",
+              "name": "[format('{0}/{1}/{2}', format('sb-{0}-{1}', parameters('namePrefix'), parameters('suffix')), 'taxi-trips', 'iot-hub-send')]",
+              "properties": {
+                "rights": [
+                  "Send"
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.ServiceBus/namespaces/topics', format('sb-{0}-{1}', parameters('namePrefix'), parameters('suffix')), 'taxi-trips')]"
+              ]
+            },
+            {
               "type": "Microsoft.Insights/diagnosticSettings",
               "apiVersion": "2021-05-01-preview",
               "scope": "[resourceId('Microsoft.ServiceBus/namespaces', format('sb-{0}-{1}', parameters('namePrefix'), parameters('suffix')))]",
@@ -816,6 +851,14 @@
             "fabricSubscriptionName": {
               "type": "string",
               "value": "fabric-stream"
+            },
+            "iotHubSendRuleId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.ServiceBus/namespaces/topics/authorizationRules', format('sb-{0}-{1}', parameters('namePrefix'), parameters('suffix')), 'taxi-trips', 'iot-hub-send')]"
+            },
+            "iotHubSendRuleName": {
+              "type": "string",
+              "value": "iot-hub-send"
             }
           }
         }
@@ -823,6 +866,471 @@
       "dependsOn": [
         "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'monitoring-deployment')]",
         "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "iot-deployment",
+      "resourceGroup": "[format('rg-{0}', variables('namePrefix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "namePrefix": {
+            "value": "[variables('namePrefix')]"
+          },
+          "suffix": {
+            "value": "[variables('suffix')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "keyVaultName": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment'), '2025-04-01').outputs.keyVaultName.value]"
+          },
+          "logAnalyticsId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'monitoring-deployment'), '2025-04-01').outputs.workspaceId.value]"
+          },
+          "serviceBusNamespaceName": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment'), '2025-04-01').outputs.namespaceName.value]"
+          },
+          "serviceBusTopicName": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment'), '2025-04-01').outputs.topicName.value]"
+          },
+          "serviceBusTopicSendRuleId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment'), '2025-04-01').outputs.iotHubSendRuleId.value]"
+          },
+          "tags": {
+            "value": "[variables('mergedTags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "15372040305970813363"
+            }
+          },
+          "parameters": {
+            "namePrefix": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource name prefix (project-environment)."
+              }
+            },
+            "suffix": {
+              "type": "string",
+              "metadata": {
+                "description": "Short suffix for global uniqueness."
+              }
+            },
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "Azure region."
+              }
+            },
+            "keyVaultName": {
+              "type": "string",
+              "metadata": {
+                "description": "Key Vault name for connection string secrets."
+              }
+            },
+            "logAnalyticsId": {
+              "type": "string",
+              "metadata": {
+                "description": "Log Analytics workspace ID for diagnostics."
+              }
+            },
+            "serviceBusNamespaceName": {
+              "type": "string",
+              "metadata": {
+                "description": "Service Bus namespace name (for IoT routing endpoint)."
+              }
+            },
+            "serviceBusTopicName": {
+              "type": "string",
+              "metadata": {
+                "description": "Service Bus topic name."
+              }
+            },
+            "serviceBusTopicSendRuleId": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource ID of the topic Send authorization rule (iot-hub-send)."
+              }
+            },
+            "deviceId": {
+              "type": "string",
+              "defaultValue": "trip-simulator",
+              "metadata": {
+                "description": "Simulated device identity name (Phase 4 simulator)."
+              }
+            },
+            "databricksConsumerGroup": {
+              "type": "string",
+              "defaultValue": "databricks",
+              "metadata": {
+                "description": "Event Hubs consumer group for the Databricks streaming job."
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Common tags."
+              }
+            }
+          },
+          "variables": {
+            "iotHubName": "[take(format('iot-{0}-{1}', parameters('namePrefix'), parameters('suffix')), 50)]",
+            "eventHubEntityPath": "messages/events"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Devices/IotHubs",
+              "apiVersion": "2023-06-30",
+              "name": "[variables('iotHubName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "sku": {
+                "name": "S1",
+                "capacity": 1
+              },
+              "properties": {
+                "eventHubEndpoints": {
+                  "events": {
+                    "retentionTimeInDays": 1,
+                    "partitionCount": 4
+                  }
+                },
+                "routing": {
+                  "endpoints": {
+                    "serviceBusTopics": [
+                      {
+                        "connectionString": "[format('Endpoint=sb://{0}.servicebus.windows.net/;SharedAccessKeyName=iot-hub-send;SharedAccessKey={1};EntityPath={2}', parameters('serviceBusNamespaceName'), listKeys(parameters('serviceBusTopicSendRuleId'), '2022-10-01-preview').primaryKey, parameters('serviceBusTopicName'))]",
+                        "name": "sb-taxi-trips",
+                        "entityPath": "[parameters('serviceBusTopicName')]"
+                      }
+                    ]
+                  },
+                  "routes": [
+                    {
+                      "name": "device-messages-to-servicebus",
+                      "source": "DeviceMessages",
+                      "endpointNames": [
+                        "sb-taxi-trips"
+                      ],
+                      "isEnabled": true,
+                      "condition": "true"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "type": "Microsoft.Devices/IotHubs/devices",
+              "apiVersion": "2023-06-30",
+              "name": "[format('{0}/{1}', variables('iotHubName'), parameters('deviceId'))]",
+              "properties": {},
+              "dependsOn": [
+                "[resourceId('Microsoft.Devices/IotHubs', variables('iotHubName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Devices/IotHubs/eventHubEndpoints/ConsumerGroups",
+              "apiVersion": "2023-06-30",
+              "name": "[format('{0}/{1}/{2}', variables('iotHubName'), 'events', parameters('databricksConsumerGroup'))]",
+              "dependsOn": [
+                "[resourceId('Microsoft.Devices/IotHubs', variables('iotHubName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Insights/diagnosticSettings",
+              "apiVersion": "2021-05-01-preview",
+              "scope": "[resourceId('Microsoft.Devices/IotHubs', variables('iotHubName'))]",
+              "name": "diag-iothub",
+              "properties": {
+                "workspaceId": "[parameters('logAnalyticsId')]",
+                "logs": [
+                  {
+                    "categoryGroup": "allLogs",
+                    "enabled": true
+                  }
+                ],
+                "metrics": [
+                  {
+                    "category": "AllMetrics",
+                    "enabled": true
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Devices/IotHubs', variables('iotHubName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', parameters('keyVaultName'), 'iot-device-connection-string')]",
+              "properties": {
+                "value": "[format('HostName={0};DeviceId={1};SharedAccessKey={2}', reference(resourceId('Microsoft.Devices/IotHubs', variables('iotHubName')), '2023-06-30').hostName, parameters('deviceId'), listKeys(resourceId('Microsoft.Devices/IotHubs/devices', variables('iotHubName'), parameters('deviceId')), '2023-06-30').primaryKey)]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Devices/IotHubs', variables('iotHubName'))]",
+                "[resourceId('Microsoft.Devices/IotHubs/devices', variables('iotHubName'), parameters('deviceId'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', parameters('keyVaultName'), 'iot-eventhub-connection-string')]",
+              "properties": {
+                "value": "[format('HostName={0};SharedAccessKeyName=service;SharedAccessKey={1}', reference(resourceId('Microsoft.Devices/IotHubs', variables('iotHubName')), '2023-06-30').hostName, listKeys(resourceId('Microsoft.Devices/IotHubs/iotHubKeys', variables('iotHubName'), 'service'), '2023-06-30').primaryKey)]"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Devices/IotHubs', variables('iotHubName'))]"
+              ]
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', parameters('keyVaultName'), 'iot-eventhub-consumer-group')]",
+              "properties": {
+                "value": "[parameters('databricksConsumerGroup')]"
+              }
+            },
+            {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', parameters('keyVaultName'), 'iot-eventhub-entity-path')]",
+              "properties": {
+                "value": "[variables('eventHubEntityPath')]"
+              }
+            }
+          ],
+          "outputs": {
+            "iotHubId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Devices/IotHubs', variables('iotHubName'))]"
+            },
+            "iotHubName": {
+              "type": "string",
+              "value": "[variables('iotHubName')]"
+            },
+            "iotHubHostName": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Devices/IotHubs', variables('iotHubName')), '2023-06-30').hostName]"
+            },
+            "deviceId": {
+              "type": "string",
+              "value": "[parameters('deviceId')]"
+            },
+            "eventHubConsumerGroup": {
+              "type": "string",
+              "value": "[parameters('databricksConsumerGroup')]"
+            },
+            "eventHubEntityPath": {
+              "type": "string",
+              "value": "[variables('eventHubEntityPath')]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment')]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'monitoring-deployment')]",
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "databricks-deployment",
+      "resourceGroup": "[format('rg-{0}', variables('namePrefix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "namePrefix": {
+            "value": "[variables('namePrefix')]"
+          },
+          "suffix": {
+            "value": "[variables('suffix')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "managedResourceGroupId": {
+            "value": "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-dbw-{0}-{1}', variables('namePrefix'), variables('suffix')))]"
+          },
+          "storageAccountName": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'storage-deployment'), '2025-04-01').outputs.storageAccountName.value]"
+          },
+          "workspaceSku": {
+            "value": "[parameters('databricksWorkspaceSku')]"
+          },
+          "tags": {
+            "value": "[variables('mergedTags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "7902519570482056366"
+            }
+          },
+          "parameters": {
+            "namePrefix": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource name prefix (project-environment)."
+              }
+            },
+            "suffix": {
+              "type": "string",
+              "metadata": {
+                "description": "Short suffix for global uniqueness."
+              }
+            },
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "Azure region."
+              }
+            },
+            "managedResourceGroupId": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource ID of the Databricks-managed resource group (subscription scope)."
+              }
+            },
+            "storageAccountName": {
+              "type": "string",
+              "metadata": {
+                "description": "ADLS Gen2 storage account name."
+              }
+            },
+            "workspaceSku": {
+              "type": "string",
+              "defaultValue": "standard",
+              "allowedValues": [
+                "standard",
+                "premium"
+              ],
+              "metadata": {
+                "description": "Workspace SKU. Standard is enough for Structured Streaming (PeEx Streaming 02). Premium is required only for VNet injection / no-public-IP (Phase 3)."
+              }
+            },
+            "enableVnetInjection": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "Enable VNet injection (Phase 3). Requires host and container subnet IDs."
+              }
+            },
+            "databricksHostSubnetId": {
+              "type": "string",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Delegated host subnet resource ID for VNet-injected workspace."
+              }
+            },
+            "databricksContainerSubnetId": {
+              "type": "string",
+              "defaultValue": "",
+              "metadata": {
+                "description": "Delegated container subnet resource ID for VNet-injected workspace."
+              }
+            },
+            "enableNoPublicIp": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "Disallow public IPs on cluster nodes (requires VNet injection)."
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Common tags."
+              }
+            }
+          },
+          "variables": {
+            "workspaceName": "[format('dbw-{0}-{1}', parameters('namePrefix'), parameters('suffix'))]",
+            "resolvedWorkspaceSku": "[if(parameters('enableVnetInjection'), 'premium', parameters('workspaceSku'))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Databricks/workspaces",
+              "apiVersion": "2024-05-01",
+              "name": "[variables('workspaceName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "sku": {
+                "name": "[variables('resolvedWorkspaceSku')]"
+              },
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "managedResourceGroupId": "[parameters('managedResourceGroupId')]",
+                "publicNetworkAccess": "[if(parameters('enableVnetInjection'), 'Disabled', 'Enabled')]",
+                "parameters": "[if(parameters('enableVnetInjection'), createObject('customVirtualNetworkId', createObject('value', split(parameters('databricksHostSubnetId'), '/subnets/')[0]), 'customPublicSubnetName', createObject('value', last(split(parameters('databricksHostSubnetId'), '/'))), 'customPrivateSubnetName', createObject('value', last(split(parameters('databricksContainerSubnetId'), '/'))), 'enableNoPublicIp', createObject('value', parameters('enableNoPublicIp'))), createObject('enableNoPublicIp', createObject('value', false())))]"
+              }
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName'))]",
+              "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), resourceId('Microsoft.Databricks/workspaces', variables('workspaceName')), 'dbw-storage-blob')]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
+                "principalId": "[reference(resourceId('Microsoft.Databricks/workspaces', variables('workspaceName')), '2024-05-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Databricks/workspaces', variables('workspaceName'))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "workspaceId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Databricks/workspaces', variables('workspaceName'))]"
+            },
+            "workspaceName": {
+              "type": "string",
+              "value": "[variables('workspaceName')]"
+            },
+            "workspaceUrl": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Databricks/workspaces', variables('workspaceName')), '2024-05-01').workspaceUrl]"
+            },
+            "workspacePrincipalId": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.Databricks/workspaces', variables('workspaceName')), '2024-05-01', 'full').identity.principalId]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-dbw-{0}-{1}', variables('namePrefix'), variables('suffix')))]",
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'storage-deployment')]"
       ]
     }
   ],
@@ -862,6 +1370,34 @@
     "servicebusTopicName": {
       "type": "string",
       "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment'), '2025-04-01').outputs.topicName.value]"
+    },
+    "keyVaultName": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment'), '2025-04-01').outputs.keyVaultName.value]"
+    },
+    "keyVaultId": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment'), '2025-04-01').outputs.keyVaultId.value]"
+    },
+    "iotHubName": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'iot-deployment'), '2025-04-01').outputs.iotHubName.value]"
+    },
+    "iotHubHostName": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'iot-deployment'), '2025-04-01').outputs.iotHubHostName.value]"
+    },
+    "iotDeviceId": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'iot-deployment'), '2025-04-01').outputs.deviceId.value]"
+    },
+    "databricksWorkspaceUrl": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'databricks-deployment'), '2025-04-01').outputs.workspaceUrl.value]"
+    },
+    "databricksWorkspaceId": {
+      "type": "string",
+      "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'databricks-deployment'), '2025-04-01').outputs.workspaceId.value]"
     }
   }
 }
