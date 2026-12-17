@@ -78,4 +78,5 @@ resource kvDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview
 }
 
 output keyVaultId string = keyVault.id
+output keyVaultName string = keyVault.name
 output keyVaultUri string = keyVault.properties.vaultUri

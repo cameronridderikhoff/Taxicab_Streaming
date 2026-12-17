@@ -19,6 +19,13 @@ param location string = 'westeurope'
 ])
 param servicebusCapacity int = 1
 
+@description('Databricks workspace SKU (standard unless Phase 3 VNet injection sets Premium automatically).')
+@allowed([
+  'standard'
+  'premium'
+])
+param databricksWorkspaceSku string = 'standard'
+
 @description('VNet CIDR. Subnets are carved out with /24 prefixes.')
 param addressSpace string = '10.20.0.0/16'
 
@@ -38,6 +45,13 @@ var mergedTags = union(tags, {
 
 resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
   name: 'rg-${namePrefix}'
+  location: location
+  tags: mergedTags
+}
+
+// Databricks managed RG must be declared at subscription scope (not nested under the workload RG).
+resource databricksManagedRg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
+  name: 'rg-dbw-${namePrefix}-${suffix}'
   location: location
   tags: mergedTags
 }
@@ -101,6 +115,36 @@ module messaging 'modules/messaging.bicep' = {
   }
 }
 
+module iot 'modules/iot.bicep' = {
+  scope: rg
+  name: 'iot-deployment'
+  params: {
+    namePrefix: namePrefix
+    suffix: suffix
+    location: location
+    keyVaultName: security.outputs.keyVaultName
+    logAnalyticsId: monitoring.outputs.workspaceId
+    serviceBusNamespaceName: messaging.outputs.namespaceName
+    serviceBusTopicName: messaging.outputs.topicName
+    serviceBusTopicSendRuleId: messaging.outputs.iotHubSendRuleId
+    tags: mergedTags
+  }
+}
+
+module databricks 'modules/databricks.bicep' = {
+  scope: rg
+  name: 'databricks-deployment'
+  params: {
+    namePrefix: namePrefix
+    suffix: suffix
+    location: location
+    managedResourceGroupId: databricksManagedRg.id
+    storageAccountName: storage.outputs.storageAccountName
+    workspaceSku: databricksWorkspaceSku
+    tags: mergedTags
+  }
+}
+
 output resourceGroupName string = rg.name
 output location string = rg.location
 output vnetId string = network.outputs.vnetId
@@ -110,3 +154,10 @@ output keyVaultUri string = security.outputs.keyVaultUri
 output storageAccountName string = storage.outputs.storageAccountName
 output servicebusNamespaceName string = messaging.outputs.namespaceName
 output servicebusTopicName string = messaging.outputs.topicName
+output keyVaultName string = security.outputs.keyVaultName
+output keyVaultId string = security.outputs.keyVaultId
+output iotHubName string = iot.outputs.iotHubName
+output iotHubHostName string = iot.outputs.iotHubHostName
+output iotDeviceId string = iot.outputs.deviceId
+output databricksWorkspaceUrl string = databricks.outputs.workspaceUrl
+output databricksWorkspaceId string = databricks.outputs.workspaceId

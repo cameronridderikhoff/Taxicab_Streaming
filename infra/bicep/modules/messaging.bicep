@@ -59,6 +59,17 @@ resource monitoringTapSub 'Microsoft.ServiceBus/namespaces/topics/subscriptions@
   }
 }
 
+// Send-only rule used by IoT Hub message routing to the taxi-trips topic.
+resource iotHubSendRule 'Microsoft.ServiceBus/namespaces/topics/authorizationRules@2022-10-01-preview' = {
+  parent: tripsTopic
+  name: 'iot-hub-send'
+  properties: {
+    rights: [
+      'Send'
+    ]
+  }
+}
+
 resource sbDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
   scope: namespace
   name: 'diag-servicebus'
@@ -83,3 +94,5 @@ output namespaceId string = namespace.id
 output namespaceName string = namespace.name
 output topicName string = tripsTopic.name
 output fabricSubscriptionName string = fabricStreamSub.name
+output iotHubSendRuleId string = iotHubSendRule.id
+output iotHubSendRuleName string = iotHubSendRule.name

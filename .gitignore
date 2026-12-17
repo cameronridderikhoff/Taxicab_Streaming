@@ -6,6 +6,7 @@ data/
 
 # Bicep / ARM
 *.bicep.generated.json
+infra/bicep/main.json
 
 # Python
 __pycache__/
