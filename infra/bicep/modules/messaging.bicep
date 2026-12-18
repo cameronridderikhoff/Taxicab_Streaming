@@ -16,6 +16,9 @@ param logAnalyticsId string
 @description('Common tags.')
 param tags object
 
+@description('Phase 3: disable public network access (requires private endpoints).')
+param restrictPublicNetworkAccess bool = false
+
 resource namespace 'Microsoft.ServiceBus/namespaces@2022-10-01-preview' = {
   name: 'sb-${namePrefix}-${suffix}'
   location: location
@@ -26,7 +29,7 @@ resource namespace 'Microsoft.ServiceBus/namespaces@2022-10-01-preview' = {
     capacity: capacity
   }
   properties: {
-    publicNetworkAccess: 'Enabled'
+    publicNetworkAccess: restrictPublicNetworkAccess ? 'Disabled' : 'Enabled'
     minimumTlsVersion: '1.2'
   }
 }

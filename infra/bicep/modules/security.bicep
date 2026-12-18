@@ -27,6 +27,9 @@ param logAnalyticsId string
 @description('Common tags.')
 param tags object
 
+@description('Phase 3: disable public network access (requires private endpoints).')
+param restrictPublicNetworkAccess bool = false
+
 resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
   name: 'kv-${namePrefix}-${suffix}'
   location: location
@@ -40,7 +43,9 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' = {
     enableRbacAuthorization: true
     enablePurgeProtection: false
     softDeleteRetentionInDays: 7
-    publicNetworkAccess: 'enabled'
+    publicNetworkAccess: restrictPublicNetworkAccess ? 'disabled' : 'enabled'
+    enabledForDeployment: true
+    enabledForTemplateDeployment: true
   }
 }
 

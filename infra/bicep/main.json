@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "13347131124619857298"
+      "templateHash": "11673969114769599482"
     }
   },
   "parameters": {
@@ -53,6 +53,13 @@
       ],
       "metadata": {
         "description": "Databricks workspace SKU (standard unless Phase 3 VNet injection sets Premium automatically)."
+      }
+    },
+    "enablePrivateNetworking": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Phase 3 (DataOps 01): private endpoints, public access disabled, Databricks VNet injection, Container Apps env."
       }
     },
     "addressSpace": {
@@ -196,6 +203,9 @@
           "addressSpace": {
             "value": "[parameters('addressSpace')]"
           },
+          "enablePrivateNetworking": {
+            "value": "[parameters('enablePrivateNetworking')]"
+          },
           "tags": {
             "value": "[variables('mergedTags')]"
           }
@@ -207,7 +217,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "7027649933550835887"
+              "templateHash": "13836148111817860601"
             }
           },
           "parameters": {
@@ -229,12 +239,68 @@
                 "description": "VNet CIDR."
               }
             },
+            "enablePrivateNetworking": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "Phase 3: Databricks subnets, Container Apps delegation, tighter NSG rules."
+              }
+            },
             "tags": {
               "type": "object",
               "metadata": {
                 "description": "Common tags."
               }
             }
+          },
+          "variables": {
+            "vnetAllowInboundRule": [
+              {
+                "name": "AllowVnetInbound",
+                "properties": {
+                  "priority": 100,
+                  "direction": "Inbound",
+                  "access": "Allow",
+                  "protocol": "*",
+                  "sourcePortRange": "*",
+                  "destinationPortRange": "*",
+                  "sourceAddressPrefix": "VirtualNetwork",
+                  "destinationAddressPrefix": "VirtualNetwork"
+                }
+              }
+            ],
+            "denyInternetInboundRule": [
+              {
+                "name": "DenyInternetInbound",
+                "properties": {
+                  "priority": 4000,
+                  "direction": "Inbound",
+                  "access": "Deny",
+                  "protocol": "*",
+                  "sourcePortRange": "*",
+                  "destinationPortRange": "*",
+                  "sourceAddressPrefix": "Internet",
+                  "destinationAddressPrefix": "*"
+                }
+              }
+            ],
+            "simulatorSecurityRules": "[if(parameters('enablePrivateNetworking'), concat(variables('vnetAllowInboundRule'), variables('denyInternetInboundRule')), variables('denyInternetInboundRule'))]",
+            "containerAppsDelegation": [
+              {
+                "name": "Microsoft.App.environments",
+                "properties": {
+                  "serviceName": "Microsoft.App/environments"
+                }
+              }
+            ],
+            "databricksDelegation": [
+              {
+                "name": "Microsoft.Databricks.workspaces",
+                "properties": {
+                  "serviceName": "Microsoft.Databricks/workspaces"
+                }
+              }
+            ]
           },
           "resources": [
             {
@@ -258,21 +324,7 @@
               "location": "[parameters('location')]",
               "tags": "[parameters('tags')]",
               "properties": {
-                "securityRules": [
-                  {
-                    "name": "DenyInternetInbound",
-                    "properties": {
-                      "priority": 4000,
-                      "direction": "Inbound",
-                      "access": "Deny",
-                      "protocol": "*",
-                      "sourcePortRange": "*",
-                      "destinationPortRange": "*",
-                      "sourceAddressPrefix": "Internet",
-                      "destinationAddressPrefix": "*"
-                    }
-                  }
-                ]
+                "securityRules": "[variables('simulatorSecurityRules')]"
               }
             },
             {
@@ -282,21 +334,29 @@
               "location": "[parameters('location')]",
               "tags": "[parameters('tags')]",
               "properties": {
-                "securityRules": [
-                  {
-                    "name": "DenyInternetInbound",
-                    "properties": {
-                      "priority": 4000,
-                      "direction": "Inbound",
-                      "access": "Deny",
-                      "protocol": "*",
-                      "sourcePortRange": "*",
-                      "destinationPortRange": "*",
-                      "sourceAddressPrefix": "Internet",
-                      "destinationAddressPrefix": "*"
-                    }
-                  }
-                ]
+                "securityRules": "[if(parameters('enablePrivateNetworking'), concat(variables('vnetAllowInboundRule'), variables('denyInternetInboundRule')), variables('denyInternetInboundRule'))]"
+              }
+            },
+            {
+              "condition": "[parameters('enablePrivateNetworking')]",
+              "type": "Microsoft.Network/networkSecurityGroups",
+              "apiVersion": "2024-05-01",
+              "name": "[format('nsg-private-endpoints-{0}', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "securityRules": "[concat(variables('vnetAllowInboundRule'), variables('denyInternetInboundRule'))]"
+              }
+            },
+            {
+              "condition": "[parameters('enablePrivateNetworking')]",
+              "type": "Microsoft.Network/networkSecurityGroups",
+              "apiVersion": "2024-05-01",
+              "name": "[format('nsg-databricks-{0}', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "securityRules": "[concat(variables('vnetAllowInboundRule'), variables('denyInternetInboundRule'))]"
               }
             },
             {
@@ -307,7 +367,8 @@
                 "addressPrefix": "[cidrSubnet(parameters('addressSpace'), 8, 1)]",
                 "networkSecurityGroup": {
                   "id": "[resourceId('Microsoft.Network/networkSecurityGroups', format('nsg-simulator-{0}', parameters('namePrefix')))]"
-                }
+                },
+                "delegations": "[if(parameters('enablePrivateNetworking'), variables('containerAppsDelegation'), createArray())]"
               },
               "dependsOn": [
                 "[resourceId('Microsoft.Network/networkSecurityGroups', format('nsg-simulator-{0}', parameters('namePrefix')))]",
@@ -318,11 +379,9 @@
               "type": "Microsoft.Network/virtualNetworks/subnets",
               "apiVersion": "2024-05-01",
               "name": "[format('{0}/{1}', format('vnet-{0}', parameters('namePrefix')), 'snet-private-endpoints')]",
-              "properties": {
-                "addressPrefix": "[cidrSubnet(parameters('addressSpace'), 8, 2)]",
-                "privateEndpointNetworkPolicies": "Enabled"
-              },
+              "properties": "[union(createObject('addressPrefix', cidrSubnet(parameters('addressSpace'), 8, 2), 'privateEndpointNetworkPolicies', 'Enabled'), if(parameters('enablePrivateNetworking'), createObject('networkSecurityGroup', createObject('id', resourceId('Microsoft.Network/networkSecurityGroups', format('nsg-private-endpoints-{0}', parameters('namePrefix'))))), createObject()))]",
               "dependsOn": [
+                "[resourceId('Microsoft.Network/networkSecurityGroups', format('nsg-private-endpoints-{0}', parameters('namePrefix')))]",
                 "[resourceId('Microsoft.Network/virtualNetworks', format('vnet-{0}', parameters('namePrefix')))]"
               ]
             },
@@ -338,6 +397,40 @@
               },
               "dependsOn": [
                 "[resourceId('Microsoft.Network/networkSecurityGroups', format('nsg-management-{0}', parameters('namePrefix')))]",
+                "[resourceId('Microsoft.Network/virtualNetworks', format('vnet-{0}', parameters('namePrefix')))]"
+              ]
+            },
+            {
+              "condition": "[parameters('enablePrivateNetworking')]",
+              "type": "Microsoft.Network/virtualNetworks/subnets",
+              "apiVersion": "2024-05-01",
+              "name": "[format('{0}/{1}', format('vnet-{0}', parameters('namePrefix')), 'snet-databricks-public')]",
+              "properties": {
+                "addressPrefix": "[cidrSubnet(parameters('addressSpace'), 8, 4)]",
+                "delegations": "[variables('databricksDelegation')]",
+                "networkSecurityGroup": {
+                  "id": "[resourceId('Microsoft.Network/networkSecurityGroups', format('nsg-databricks-{0}', parameters('namePrefix')))]"
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/networkSecurityGroups', format('nsg-databricks-{0}', parameters('namePrefix')))]",
+                "[resourceId('Microsoft.Network/virtualNetworks', format('vnet-{0}', parameters('namePrefix')))]"
+              ]
+            },
+            {
+              "condition": "[parameters('enablePrivateNetworking')]",
+              "type": "Microsoft.Network/virtualNetworks/subnets",
+              "apiVersion": "2024-05-01",
+              "name": "[format('{0}/{1}', format('vnet-{0}', parameters('namePrefix')), 'snet-databricks-private')]",
+              "properties": {
+                "addressPrefix": "[cidrSubnet(parameters('addressSpace'), 8, 5)]",
+                "delegations": "[variables('databricksDelegation')]",
+                "networkSecurityGroup": {
+                  "id": "[resourceId('Microsoft.Network/networkSecurityGroups', format('nsg-databricks-{0}', parameters('namePrefix')))]"
+                }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/networkSecurityGroups', format('nsg-databricks-{0}', parameters('namePrefix')))]",
                 "[resourceId('Microsoft.Network/virtualNetworks', format('vnet-{0}', parameters('namePrefix')))]"
               ]
             }
@@ -356,8 +449,18 @@
               "value": {
                 "simulator": "[resourceId('Microsoft.Network/virtualNetworks/subnets', format('vnet-{0}', parameters('namePrefix')), 'snet-simulator')]",
                 "private_endpoints": "[resourceId('Microsoft.Network/virtualNetworks/subnets', format('vnet-{0}', parameters('namePrefix')), 'snet-private-endpoints')]",
-                "management": "[resourceId('Microsoft.Network/virtualNetworks/subnets', format('vnet-{0}', parameters('namePrefix')), 'snet-management')]"
+                "management": "[resourceId('Microsoft.Network/virtualNetworks/subnets', format('vnet-{0}', parameters('namePrefix')), 'snet-management')]",
+                "databricks_host": "[if(parameters('enablePrivateNetworking'), resourceId('Microsoft.Network/virtualNetworks/subnets', format('vnet-{0}', parameters('namePrefix')), 'snet-databricks-public'), '')]",
+                "databricks_container": "[if(parameters('enablePrivateNetworking'), resourceId('Microsoft.Network/virtualNetworks/subnets', format('vnet-{0}', parameters('namePrefix')), 'snet-databricks-private'), '')]"
               }
+            },
+            "databricksHostSubnetId": {
+              "type": "string",
+              "value": "[if(parameters('enablePrivateNetworking'), resourceId('Microsoft.Network/virtualNetworks/subnets', format('vnet-{0}', parameters('namePrefix')), 'snet-databricks-public'), '')]"
+            },
+            "databricksContainerSubnetId": {
+              "type": "string",
+              "value": "[if(parameters('enablePrivateNetworking'), resourceId('Microsoft.Network/virtualNetworks/subnets', format('vnet-{0}', parameters('namePrefix')), 'snet-databricks-private'), '')]"
             }
           }
         }
@@ -395,6 +498,9 @@
           "logAnalyticsId": {
             "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'monitoring-deployment'), '2025-04-01').outputs.workspaceId.value]"
           },
+          "restrictPublicNetworkAccess": {
+            "value": "[parameters('enablePrivateNetworking')]"
+          },
           "tags": {
             "value": "[variables('mergedTags')]"
           }
@@ -406,7 +512,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "9341543841500720785"
+              "templateHash": "16880047308766673503"
             }
           },
           "parameters": {
@@ -463,6 +569,13 @@
               "metadata": {
                 "description": "Common tags."
               }
+            },
+            "restrictPublicNetworkAccess": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "Phase 3: disable public network access (requires private endpoints)."
+              }
             }
           },
           "resources": [
@@ -481,7 +594,9 @@
                 "enableRbacAuthorization": true,
                 "enablePurgeProtection": false,
                 "softDeleteRetentionInDays": 7,
-                "publicNetworkAccess": "enabled"
+                "publicNetworkAccess": "[if(parameters('restrictPublicNetworkAccess'), 'disabled', 'enabled')]",
+                "enabledForDeployment": true,
+                "enabledForTemplateDeployment": true
               }
             },
             {
@@ -564,6 +679,9 @@
           "location": {
             "value": "[parameters('location')]"
           },
+          "restrictPublicNetworkAccess": {
+            "value": "[parameters('enablePrivateNetworking')]"
+          },
           "tags": {
             "value": "[variables('mergedTags')]"
           }
@@ -575,7 +693,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "15556548008788484244"
+              "templateHash": "9320346392995721039"
             }
           },
           "parameters": {
@@ -602,6 +720,13 @@
               "metadata": {
                 "description": "Common tags."
               }
+            },
+            "restrictPublicNetworkAccess": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "Phase 3: disable public network access (requires private endpoints)."
+              }
             }
           },
           "variables": {
@@ -622,7 +747,7 @@
                 "isHnsEnabled": true,
                 "minimumTlsVersion": "TLS1_2",
                 "allowBlobPublicAccess": false,
-                "publicNetworkAccess": "Enabled"
+                "publicNetworkAccess": "[if(parameters('restrictPublicNetworkAccess'), 'Disabled', 'Enabled')]"
               }
             },
             {
@@ -691,6 +816,9 @@
           "logAnalyticsId": {
             "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'monitoring-deployment'), '2025-04-01').outputs.workspaceId.value]"
           },
+          "restrictPublicNetworkAccess": {
+            "value": "[parameters('enablePrivateNetworking')]"
+          },
           "tags": {
             "value": "[variables('mergedTags')]"
           }
@@ -702,7 +830,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "7258719495088748152"
+              "templateHash": "12304483242175828840"
             }
           },
           "parameters": {
@@ -741,6 +869,13 @@
               "metadata": {
                 "description": "Common tags."
               }
+            },
+            "restrictPublicNetworkAccess": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "Phase 3: disable public network access (requires private endpoints)."
+              }
             }
           },
           "resources": [
@@ -756,7 +891,7 @@
                 "capacity": "[parameters('capacity')]"
               },
               "properties": {
-                "publicNetworkAccess": "Enabled",
+                "publicNetworkAccess": "[if(parameters('restrictPublicNetworkAccess'), 'Disabled', 'Enabled')]",
                 "minimumTlsVersion": "1.2"
               }
             },
@@ -903,6 +1038,9 @@
           "serviceBusTopicSendRuleId": {
             "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment'), '2025-04-01').outputs.iotHubSendRuleId.value]"
           },
+          "restrictPublicNetworkAccess": {
+            "value": "[parameters('enablePrivateNetworking')]"
+          },
           "tags": {
             "value": "[variables('mergedTags')]"
           }
@@ -914,7 +1052,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.49.2.45890",
-              "templateHash": "15372040305970813363"
+              "templateHash": "15025093063097646764"
             }
           },
           "parameters": {
@@ -985,6 +1123,13 @@
               "metadata": {
                 "description": "Common tags."
               }
+            },
+            "restrictPublicNetworkAccess": {
+              "type": "bool",
+              "defaultValue": false,
+              "metadata": {
+                "description": "Phase 3: disable public network access (requires private endpoints)."
+              }
             }
           },
           "variables": {
@@ -1003,6 +1148,7 @@
                 "capacity": 1
               },
               "properties": {
+                "publicNetworkAccess": "[if(parameters('restrictPublicNetworkAccess'), 'Disabled', 'Enabled')]",
                 "eventHubEndpoints": {
                   "events": {
                     "retentionTimeInDays": 1,
@@ -1150,6 +1296,459 @@
       ]
     },
     {
+      "condition": "[parameters('enablePrivateNetworking')]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "private-endpoints-deployment",
+      "resourceGroup": "[format('rg-{0}', variables('namePrefix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "namePrefix": {
+            "value": "[variables('namePrefix')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "privateEndpointsSubnetId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'network-deployment'), '2025-04-01').outputs.subnetIds.value.private_endpoints]"
+          },
+          "vnetId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'network-deployment'), '2025-04-01').outputs.vnetId.value]"
+          },
+          "serviceBusNamespaceId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment'), '2025-04-01').outputs.namespaceId.value]"
+          },
+          "keyVaultId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment'), '2025-04-01').outputs.keyVaultId.value]"
+          },
+          "storageAccountId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'storage-deployment'), '2025-04-01').outputs.storageAccountId.value]"
+          },
+          "iotHubId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'iot-deployment'), '2025-04-01').outputs.iotHubId.value]"
+          },
+          "tags": {
+            "value": "[variables('mergedTags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "6478545667544533293"
+            }
+          },
+          "parameters": {
+            "namePrefix": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource name prefix (project-environment)."
+              }
+            },
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "Azure region for private endpoint NICs."
+              }
+            },
+            "privateEndpointsSubnetId": {
+              "type": "string",
+              "metadata": {
+                "description": "Subnet resource ID for private endpoints."
+              }
+            },
+            "vnetId": {
+              "type": "string",
+              "metadata": {
+                "description": "Virtual network resource ID for private DNS zone links."
+              }
+            },
+            "serviceBusNamespaceId": {
+              "type": "string",
+              "metadata": {
+                "description": "Service Bus namespace resource ID."
+              }
+            },
+            "keyVaultId": {
+              "type": "string",
+              "metadata": {
+                "description": "Key Vault resource ID."
+              }
+            },
+            "storageAccountId": {
+              "type": "string",
+              "metadata": {
+                "description": "Storage account resource ID."
+              }
+            },
+            "iotHubId": {
+              "type": "string",
+              "metadata": {
+                "description": "IoT Hub resource ID."
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Common tags."
+              }
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.Network/privateDnsZones",
+              "apiVersion": "2020-06-01",
+              "name": "privatelink.servicebus.windows.net",
+              "location": "global",
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "type": "Microsoft.Network/privateDnsZones",
+              "apiVersion": "2020-06-01",
+              "name": "privatelink.vaultcore.azure.net",
+              "location": "global",
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "type": "Microsoft.Network/privateDnsZones",
+              "apiVersion": "2020-06-01",
+              "name": "privatelink.blob.core.windows.net",
+              "location": "global",
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "type": "Microsoft.Network/privateDnsZones",
+              "apiVersion": "2020-06-01",
+              "name": "privatelink.dfs.core.windows.net",
+              "location": "global",
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "type": "Microsoft.Network/privateDnsZones",
+              "apiVersion": "2020-06-01",
+              "name": "privatelink.azure-devices.net",
+              "location": "global",
+              "tags": "[parameters('tags')]"
+            },
+            {
+              "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+              "apiVersion": "2020-06-01",
+              "name": "[format('{0}/{1}', 'privatelink.servicebus.windows.net', format('link-{0}', parameters('namePrefix')))]",
+              "location": "global",
+              "properties": {
+                "virtualNetwork": {
+                  "id": "[parameters('vnetId')]"
+                },
+                "registrationEnabled": false
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.servicebus.windows.net')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+              "apiVersion": "2020-06-01",
+              "name": "[format('{0}/{1}', 'privatelink.vaultcore.azure.net', format('link-{0}', parameters('namePrefix')))]",
+              "location": "global",
+              "properties": {
+                "virtualNetwork": {
+                  "id": "[parameters('vnetId')]"
+                },
+                "registrationEnabled": false
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.vaultcore.azure.net')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+              "apiVersion": "2020-06-01",
+              "name": "[format('{0}/{1}', 'privatelink.blob.core.windows.net', format('link-{0}', parameters('namePrefix')))]",
+              "location": "global",
+              "properties": {
+                "virtualNetwork": {
+                  "id": "[parameters('vnetId')]"
+                },
+                "registrationEnabled": false
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.blob.core.windows.net')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+              "apiVersion": "2020-06-01",
+              "name": "[format('{0}/{1}', 'privatelink.dfs.core.windows.net', format('link-{0}', parameters('namePrefix')))]",
+              "location": "global",
+              "properties": {
+                "virtualNetwork": {
+                  "id": "[parameters('vnetId')]"
+                },
+                "registrationEnabled": false
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.dfs.core.windows.net')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
+              "apiVersion": "2020-06-01",
+              "name": "[format('{0}/{1}', 'privatelink.azure-devices.net', format('link-{0}', parameters('namePrefix')))]",
+              "location": "global",
+              "properties": {
+                "virtualNetwork": {
+                  "id": "[parameters('vnetId')]"
+                },
+                "registrationEnabled": false
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.azure-devices.net')]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints",
+              "apiVersion": "2024-05-01",
+              "name": "[format('pe-sb-{0}', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "subnet": {
+                  "id": "[parameters('privateEndpointsSubnetId')]"
+                },
+                "privateLinkServiceConnections": [
+                  {
+                    "name": "sb-namespace",
+                    "properties": {
+                      "privateLinkServiceId": "[parameters('serviceBusNamespaceId')]",
+                      "groupIds": [
+                        "namespace"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+              "apiVersion": "2024-05-01",
+              "name": "[format('{0}/{1}', format('pe-sb-{0}', parameters('namePrefix')), 'default')]",
+              "properties": {
+                "privateDnsZoneConfigs": [
+                  {
+                    "name": "sb-dns",
+                    "properties": {
+                      "privateDnsZoneId": "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.servicebus.windows.net')]"
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.servicebus.windows.net')]",
+                "[resourceId('Microsoft.Network/privateEndpoints', format('pe-sb-{0}', parameters('namePrefix')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints",
+              "apiVersion": "2024-05-01",
+              "name": "[format('pe-kv-{0}', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "subnet": {
+                  "id": "[parameters('privateEndpointsSubnetId')]"
+                },
+                "privateLinkServiceConnections": [
+                  {
+                    "name": "kv-vault",
+                    "properties": {
+                      "privateLinkServiceId": "[parameters('keyVaultId')]",
+                      "groupIds": [
+                        "vault"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+              "apiVersion": "2024-05-01",
+              "name": "[format('{0}/{1}', format('pe-kv-{0}', parameters('namePrefix')), 'default')]",
+              "properties": {
+                "privateDnsZoneConfigs": [
+                  {
+                    "name": "kv-dns",
+                    "properties": {
+                      "privateDnsZoneId": "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.vaultcore.azure.net')]"
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.vaultcore.azure.net')]",
+                "[resourceId('Microsoft.Network/privateEndpoints', format('pe-kv-{0}', parameters('namePrefix')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints",
+              "apiVersion": "2024-05-01",
+              "name": "[format('pe-st-blob-{0}', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "subnet": {
+                  "id": "[parameters('privateEndpointsSubnetId')]"
+                },
+                "privateLinkServiceConnections": [
+                  {
+                    "name": "st-blob",
+                    "properties": {
+                      "privateLinkServiceId": "[parameters('storageAccountId')]",
+                      "groupIds": [
+                        "blob"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+              "apiVersion": "2024-05-01",
+              "name": "[format('{0}/{1}', format('pe-st-blob-{0}', parameters('namePrefix')), 'default')]",
+              "properties": {
+                "privateDnsZoneConfigs": [
+                  {
+                    "name": "blob-dns",
+                    "properties": {
+                      "privateDnsZoneId": "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.blob.core.windows.net')]"
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.blob.core.windows.net')]",
+                "[resourceId('Microsoft.Network/privateEndpoints', format('pe-st-blob-{0}', parameters('namePrefix')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints",
+              "apiVersion": "2024-05-01",
+              "name": "[format('pe-st-dfs-{0}', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "subnet": {
+                  "id": "[parameters('privateEndpointsSubnetId')]"
+                },
+                "privateLinkServiceConnections": [
+                  {
+                    "name": "st-dfs",
+                    "properties": {
+                      "privateLinkServiceId": "[parameters('storageAccountId')]",
+                      "groupIds": [
+                        "dfs"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+              "apiVersion": "2024-05-01",
+              "name": "[format('{0}/{1}', format('pe-st-dfs-{0}', parameters('namePrefix')), 'default')]",
+              "properties": {
+                "privateDnsZoneConfigs": [
+                  {
+                    "name": "dfs-dns",
+                    "properties": {
+                      "privateDnsZoneId": "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.dfs.core.windows.net')]"
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.dfs.core.windows.net')]",
+                "[resourceId('Microsoft.Network/privateEndpoints', format('pe-st-dfs-{0}', parameters('namePrefix')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints",
+              "apiVersion": "2024-05-01",
+              "name": "[format('pe-iot-{0}', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "subnet": {
+                  "id": "[parameters('privateEndpointsSubnetId')]"
+                },
+                "privateLinkServiceConnections": [
+                  {
+                    "name": "iot-hub",
+                    "properties": {
+                      "privateLinkServiceId": "[parameters('iotHubId')]",
+                      "groupIds": [
+                        "iotHub"
+                      ]
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "Microsoft.Network/privateEndpoints/privateDnsZoneGroups",
+              "apiVersion": "2024-05-01",
+              "name": "[format('{0}/{1}', format('pe-iot-{0}', parameters('namePrefix')), 'default')]",
+              "properties": {
+                "privateDnsZoneConfigs": [
+                  {
+                    "name": "iot-dns",
+                    "properties": {
+                      "privateDnsZoneId": "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.azure-devices.net')]"
+                    }
+                  }
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.azure-devices.net')]",
+                "[resourceId('Microsoft.Network/privateEndpoints', format('pe-iot-{0}', parameters('namePrefix')))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "serviceBusPrivateEndpointId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Network/privateEndpoints', format('pe-sb-{0}', parameters('namePrefix')))]"
+            },
+            "keyVaultPrivateEndpointId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Network/privateEndpoints', format('pe-kv-{0}', parameters('namePrefix')))]"
+            },
+            "iotHubPrivateEndpointId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.Network/privateEndpoints', format('pe-iot-{0}', parameters('namePrefix')))]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'iot-deployment')]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment')]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'network-deployment')]",
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment')]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'storage-deployment')]"
+      ]
+    },
+    {
       "type": "Microsoft.Resources/deployments",
       "apiVersion": "2025-04-01",
       "name": "databricks-deployment",
@@ -1177,6 +1776,18 @@
           },
           "workspaceSku": {
             "value": "[parameters('databricksWorkspaceSku')]"
+          },
+          "enableVnetInjection": {
+            "value": "[parameters('enablePrivateNetworking')]"
+          },
+          "enableNoPublicIp": {
+            "value": "[parameters('enablePrivateNetworking')]"
+          },
+          "databricksHostSubnetId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'network-deployment'), '2025-04-01').outputs.databricksHostSubnetId.value]"
+          },
+          "databricksContainerSubnetId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'network-deployment'), '2025-04-01').outputs.databricksContainerSubnetId.value]"
           },
           "tags": {
             "value": "[variables('mergedTags')]"
@@ -1329,8 +1940,126 @@
       },
       "dependsOn": [
         "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-dbw-{0}-{1}', variables('namePrefix'), variables('suffix')))]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'network-deployment')]",
         "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]",
         "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'storage-deployment')]"
+      ]
+    },
+    {
+      "condition": "[parameters('enablePrivateNetworking')]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "container-apps-deployment",
+      "resourceGroup": "[format('rg-{0}', variables('namePrefix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "namePrefix": {
+            "value": "[variables('namePrefix')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "infrastructureSubnetId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'network-deployment'), '2025-04-01').outputs.subnetIds.value.simulator]"
+          },
+          "logAnalyticsWorkspaceId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'monitoring-deployment'), '2025-04-01').outputs.workspaceId.value]"
+          },
+          "tags": {
+            "value": "[variables('mergedTags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.49.2.45890",
+              "templateHash": "3049330838200138633"
+            }
+          },
+          "parameters": {
+            "namePrefix": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource name prefix (project-environment)."
+              }
+            },
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "Azure region."
+              }
+            },
+            "infrastructureSubnetId": {
+              "type": "string",
+              "metadata": {
+                "description": "VNet-integrated infrastructure subnet (delegated to Microsoft.App/environments)."
+              }
+            },
+            "logAnalyticsWorkspaceId": {
+              "type": "string",
+              "metadata": {
+                "description": "Log Analytics workspace resource ID for Container Apps logs."
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Common tags."
+              }
+            }
+          },
+          "variables": {
+            "environmentName": "[format('cae-{0}', parameters('namePrefix'))]",
+            "logAnalyticsName": "[last(split(parameters('logAnalyticsWorkspaceId'), '/'))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.App/managedEnvironments",
+              "apiVersion": "2024-03-01",
+              "name": "[variables('environmentName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "properties": {
+                "vnetConfiguration": {
+                  "infrastructureSubnetId": "[parameters('infrastructureSubnetId')]"
+                },
+                "appLogsConfiguration": {
+                  "destination": "log-analytics",
+                  "logAnalyticsConfiguration": {
+                    "customerId": "[reference(resourceId('Microsoft.OperationalInsights/workspaces', variables('logAnalyticsName')), '2023-09-01').customerId]",
+                    "sharedKey": "[listKeys(parameters('logAnalyticsWorkspaceId'), '2023-09-01').primarySharedKey]"
+                  }
+                }
+              }
+            }
+          ],
+          "outputs": {
+            "containerAppsEnvironmentId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.App/managedEnvironments', variables('environmentName'))]"
+            },
+            "containerAppsEnvironmentName": {
+              "type": "string",
+              "value": "[variables('environmentName')]"
+            },
+            "containerAppsEnvironmentDefaultDomain": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.App/managedEnvironments', variables('environmentName')), '2024-03-01').defaultDomain]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'monitoring-deployment')]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'network-deployment')]",
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]"
       ]
     }
   ],
@@ -1342,6 +2071,10 @@
     "location": {
       "type": "string",
       "value": "[reference(subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix'))), '2024-03-01', 'full').location]"
+    },
+    "enablePrivateNetworking": {
+      "type": "bool",
+      "value": "[parameters('enablePrivateNetworking')]"
     },
     "vnetId": {
       "type": "string",
@@ -1398,6 +2131,10 @@
     "databricksWorkspaceId": {
       "type": "string",
       "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'databricks-deployment'), '2025-04-01').outputs.workspaceId.value]"
+    },
+    "containerAppsEnvironmentName": {
+      "type": "string",
+      "value": "[if(parameters('enablePrivateNetworking'), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'container-apps-deployment'), '2025-04-01').outputs.containerAppsEnvironmentName.value, '')]"
     }
   }
 }

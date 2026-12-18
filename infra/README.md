@@ -16,17 +16,29 @@ infra/
       security.bicep     # Key Vault (RBAC)
       storage.bicep      # ADLS Gen2 storage account
       messaging.bicep    # Service Bus Premium namespace + topic + subscriptions
-      iot.bicep          # IoT Hub, simulator device, route -> Service Bus, KV secrets
-      databricks.bicep   # Standard workspace (Premium only if Phase 3 VNet injection)
+      iot.bicep              # IoT Hub, simulator device, route -> Service Bus, KV secrets
+      databricks.bicep       # Standard workspace (Premium when VNet injection is on)
+      private-endpoints.bicep  # Phase 3: PEs + private DNS (Service Bus, KV, Storage, IoT)
+      container-apps.bicep   # Phase 3: VNet-integrated Container Apps environment
     parameters/
       dev.bicepparam     # Dev environment parameters
 ```
 
 Databricks jobs and secret scopes: [app/streaming/README.md](../app/streaming/README.md).
 
-## Phase 1–2 scope
+## Phase 1–3 scope
 
-Foundation plus **ingestion**: IoT Hub (Event Hubs-compatible endpoint + route to `taxi-trips`), Key Vault secrets, **Standard** Databricks workspace with storage access. Public network access stays enabled until Phase 3. The simulator app (Phase 4) uses `iot-device-connection-string` from Key Vault.
+Foundation, **ingestion**, and optional **private networking** (`enablePrivateNetworking` in `main.bicep` / `parameters/dev.bicepparam`):
+
+| When `enablePrivateNetworking = false` | When `true` (Phase 3 / DataOps 01) |
+|----------------------------------------|-------------------------------------|
+| Public PaaS endpoints for bootstrap | Private endpoints + private DNS on `snet-private-endpoints` |
+| Standard Databricks workspace | Premium workspace, VNet injection, no public cluster IPs |
+| Simulator subnet without CAE delegation | Container Apps environment on `snet-simulator` |
+
+**Deploy tip**: for a first-time greenfield deploy from a laptop, set `enablePrivateNetworking = false`, deploy, then set `true` and redeploy so Key Vault secrets and routes exist before public access is disabled. `dev.bicepparam` defaults to `true` for the target locked-down architecture.
+
+The simulator app (Phase 4) uses `iot-device-connection-string` from Key Vault and deploys into the Container Apps environment when Phase 3 is enabled.
 
 ## Prerequisites
 

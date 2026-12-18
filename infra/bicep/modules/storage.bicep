@@ -10,6 +10,9 @@ param location string
 @description('Common tags.')
 param tags object
 
+@description('Phase 3: disable public network access (requires private endpoints).')
+param restrictPublicNetworkAccess bool = false
+
 // Storage account names: lowercase alphanumeric, 3-24 chars, globally unique.
 var storageAccountName = take('st${replace(namePrefix, '-', '')}${suffix}', 24)
 
@@ -25,7 +28,7 @@ resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
     isHnsEnabled: true
     minimumTlsVersion: 'TLS1_2'
     allowBlobPublicAccess: false
-    publicNetworkAccess: 'Enabled'
+    publicNetworkAccess: restrictPublicNetworkAccess ? 'Disabled' : 'Enabled'
   }
 }
 

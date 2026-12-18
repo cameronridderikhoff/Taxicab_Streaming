@@ -26,6 +26,9 @@ param servicebusCapacity int = 1
 ])
 param databricksWorkspaceSku string = 'standard'
 
+@description('Phase 3 (DataOps 01): private endpoints, public access disabled, Databricks VNet injection, Container Apps env.')
+param enablePrivateNetworking bool = false
+
 @description('VNet CIDR. Subnets are carved out with /24 prefixes.')
 param addressSpace string = '10.20.0.0/16'
 
@@ -73,6 +76,7 @@ module network 'modules/network.bicep' = {
     namePrefix: namePrefix
     location: location
     addressSpace: addressSpace
+    enablePrivateNetworking: enablePrivateNetworking
     tags: mergedTags
   }
 }
@@ -87,6 +91,7 @@ module security 'modules/security.bicep' = {
     tenantId: deployer().tenantId
     adminObjectId: deployer().objectId
     logAnalyticsId: monitoring.outputs.workspaceId
+    restrictPublicNetworkAccess: enablePrivateNetworking
     tags: mergedTags
   }
 }
@@ -98,6 +103,7 @@ module storage 'modules/storage.bicep' = {
     namePrefix: namePrefix
     suffix: suffix
     location: location
+    restrictPublicNetworkAccess: enablePrivateNetworking
     tags: mergedTags
   }
 }
@@ -111,6 +117,7 @@ module messaging 'modules/messaging.bicep' = {
     location: location
     capacity: servicebusCapacity
     logAnalyticsId: monitoring.outputs.workspaceId
+    restrictPublicNetworkAccess: enablePrivateNetworking
     tags: mergedTags
   }
 }
@@ -127,6 +134,23 @@ module iot 'modules/iot.bicep' = {
     serviceBusNamespaceName: messaging.outputs.namespaceName
     serviceBusTopicName: messaging.outputs.topicName
     serviceBusTopicSendRuleId: messaging.outputs.iotHubSendRuleId
+    restrictPublicNetworkAccess: enablePrivateNetworking
+    tags: mergedTags
+  }
+}
+
+module privateEndpoints 'modules/private-endpoints.bicep' = if (enablePrivateNetworking) {
+  scope: rg
+  name: 'private-endpoints-deployment'
+  params: {
+    namePrefix: namePrefix
+    location: location
+    privateEndpointsSubnetId: network.outputs.subnetIds.private_endpoints
+    vnetId: network.outputs.vnetId
+    serviceBusNamespaceId: messaging.outputs.namespaceId
+    keyVaultId: security.outputs.keyVaultId
+    storageAccountId: storage.outputs.storageAccountId
+    iotHubId: iot.outputs.iotHubId
     tags: mergedTags
   }
 }
@@ -141,12 +165,29 @@ module databricks 'modules/databricks.bicep' = {
     managedResourceGroupId: databricksManagedRg.id
     storageAccountName: storage.outputs.storageAccountName
     workspaceSku: databricksWorkspaceSku
+    enableVnetInjection: enablePrivateNetworking
+    enableNoPublicIp: enablePrivateNetworking
+    databricksHostSubnetId: network.outputs.databricksHostSubnetId
+    databricksContainerSubnetId: network.outputs.databricksContainerSubnetId
+    tags: mergedTags
+  }
+}
+
+module containerApps 'modules/container-apps.bicep' = if (enablePrivateNetworking) {
+  scope: rg
+  name: 'container-apps-deployment'
+  params: {
+    namePrefix: namePrefix
+    location: location
+    infrastructureSubnetId: network.outputs.subnetIds.simulator
+    logAnalyticsWorkspaceId: monitoring.outputs.workspaceId
     tags: mergedTags
   }
 }
 
 output resourceGroupName string = rg.name
 output location string = rg.location
+output enablePrivateNetworking bool = enablePrivateNetworking
 output vnetId string = network.outputs.vnetId
 output subnetIds object = network.outputs.subnetIds
 output logAnalyticsWorkspaceId string = monitoring.outputs.workspaceId
@@ -161,3 +202,4 @@ output iotHubHostName string = iot.outputs.iotHubHostName
 output iotDeviceId string = iot.outputs.deviceId
 output databricksWorkspaceUrl string = databricks.outputs.workspaceUrl
 output databricksWorkspaceId string = databricks.outputs.workspaceId
+output containerAppsEnvironmentName string = enablePrivateNetworking ? containerApps!.outputs.containerAppsEnvironmentName : ''

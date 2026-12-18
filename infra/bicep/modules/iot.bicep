@@ -31,6 +31,9 @@ param databricksConsumerGroup string = 'databricks'
 @description('Common tags.')
 param tags object
 
+@description('Phase 3: disable public network access (requires private endpoints).')
+param restrictPublicNetworkAccess bool = false
+
 // IoT Hub names: alphanumeric and hyphens, globally unique, max 50 chars.
 var iotHubName = take('iot-${namePrefix}-${suffix}', 50)
 
@@ -46,6 +49,7 @@ resource iotHub 'Microsoft.Devices/IotHubs@2023-06-30' = {
     capacity: 1
   }
   properties: {
+    publicNetworkAccess: restrictPublicNetworkAccess ? 'Disabled' : 'Enabled'
     eventHubEndpoints: {
       events: {
         retentionTimeInDays: 1
