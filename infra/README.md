@@ -40,6 +40,27 @@ Foundation, **ingestion**, and optional **private networking** (`enablePrivateNe
 
 The simulator app (Phase 4) uses `iot-device-connection-string` from Key Vault and deploys into the Container Apps environment when Phase 3 is enabled.
 
+## Phase 4 – simulator containers
+
+Python apps: [app/simulator](../app/simulator/README.md) (IoT producer) and [app/monitoring_tap](../app/monitoring_tap/README.md) (Service Bus `monitoring-tap` consumer).
+
+1. Deploy foundation (+ optional Phase 3 networking).
+2. Build and push images to ACR (`deployWorkloadContainers = true` creates a **Basic** registry):
+
+```bash
+ACR_LOGIN="$(az deployment sub show --name taxicab-dev --query properties.outputs.acrLoginServer.value -o tsv)"
+az acr login --name "${ACR_LOGIN%%.*}"
+
+docker build -t "$ACR_LOGIN/taxicab-simulator:latest" app/simulator
+docker build -t "$ACR_LOGIN/taxicab-monitoring-tap:latest" app/monitoring_tap
+docker push "$ACR_LOGIN/taxicab-simulator:latest"
+docker push "$ACR_LOGIN/taxicab-monitoring-tap:latest"
+```
+
+3. Redeploy Bicep with `deployWorkloadContainers = true`, `enablePrivateNetworking = true`, and image parameters in `parameters/dev.bicepparam`.
+
+Key Vault also stores `servicebus-listen-connection-string` (namespace **Listen** rule `app-listen`) for the monitoring consumer.
+
 ## Prerequisites
 
 - Azure CLI, logged in: `az login`

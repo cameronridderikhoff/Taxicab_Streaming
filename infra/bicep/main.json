@@ -4,8 +4,8 @@
   "metadata": {
     "_generator": {
       "name": "bicep",
-      "version": "0.49.2.45890",
-      "templateHash": "11673969114769599482"
+      "version": "0.50.24.23643",
+      "templateHash": "10644466496288298770"
     }
   },
   "parameters": {
@@ -60,6 +60,27 @@
       "defaultValue": false,
       "metadata": {
         "description": "Phase 3 (DataOps 01): private endpoints, public access disabled, Databricks VNet injection, Container Apps env."
+      }
+    },
+    "deployWorkloadContainers": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Phase 4: provision ACR (and Container Apps when images are set). Requires enablePrivateNetworking."
+      }
+    },
+    "simulatorImage": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Full ACR image ref for the trip simulator (required when deployWorkloadContainers is true)."
+      }
+    },
+    "monitoringTapImage": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Full ACR image ref for the monitoring-tap consumer."
       }
     },
     "addressSpace": {
@@ -128,8 +149,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.49.2.45890",
-              "templateHash": "13508153112467512431"
+              "version": "0.50.24.23643",
+              "templateHash": "7463202246940384293"
             }
           },
           "parameters": {
@@ -216,8 +237,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.49.2.45890",
-              "templateHash": "13836148111817860601"
+              "version": "0.50.24.23643",
+              "templateHash": "13786710469156418991"
             }
           },
           "parameters": {
@@ -511,8 +532,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.49.2.45890",
-              "templateHash": "16880047308766673503"
+              "version": "0.50.24.23643",
+              "templateHash": "15843739300050529667"
             }
           },
           "parameters": {
@@ -692,8 +713,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.49.2.45890",
-              "templateHash": "9320346392995721039"
+              "version": "0.50.24.23643",
+              "templateHash": "1435040248123499331"
             }
           },
           "parameters": {
@@ -705,8 +726,10 @@
             },
             "suffix": {
               "type": "string",
+              "minLength": 5,
+              "maxLength": 5,
               "metadata": {
-                "description": "Short suffix for global uniqueness."
+                "description": "Short suffix for global uniqueness (main.bicep always supplies five characters)."
               }
             },
             "location": {
@@ -829,8 +852,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.49.2.45890",
-              "templateHash": "12304483242175828840"
+              "version": "0.50.24.23643",
+              "templateHash": "6637475148676075489"
             }
           },
           "parameters": {
@@ -933,6 +956,19 @@
               ]
             },
             {
+              "type": "Microsoft.ServiceBus/namespaces/AuthorizationRules",
+              "apiVersion": "2022-10-01-preview",
+              "name": "[format('{0}/{1}', format('sb-{0}-{1}', parameters('namePrefix'), parameters('suffix')), 'app-listen')]",
+              "properties": {
+                "rights": [
+                  "Listen"
+                ]
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.ServiceBus/namespaces', format('sb-{0}-{1}', parameters('namePrefix'), parameters('suffix')))]"
+              ]
+            },
+            {
               "type": "Microsoft.ServiceBus/namespaces/topics/authorizationRules",
               "apiVersion": "2022-10-01-preview",
               "name": "[format('{0}/{1}/{2}', format('sb-{0}-{1}', parameters('namePrefix'), parameters('suffix')), 'taxi-trips', 'iot-hub-send')]",
@@ -994,6 +1030,14 @@
             "iotHubSendRuleName": {
               "type": "string",
               "value": "iot-hub-send"
+            },
+            "appListenRuleId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.ServiceBus/namespaces/AuthorizationRules', format('sb-{0}-{1}', parameters('namePrefix'), parameters('suffix')), 'app-listen')]"
+            },
+            "appListenRuleName": {
+              "type": "string",
+              "value": "app-listen"
             }
           }
         }
@@ -1001,6 +1045,75 @@
       "dependsOn": [
         "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'monitoring-deployment')]",
         "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]"
+      ]
+    },
+    {
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "app-secrets-deployment",
+      "resourceGroup": "[format('rg-{0}', variables('namePrefix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "keyVaultName": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment'), '2025-04-01').outputs.keyVaultName.value]"
+          },
+          "serviceBusNamespaceName": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment'), '2025-04-01').outputs.namespaceName.value]"
+          },
+          "serviceBusListenRuleId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment'), '2025-04-01').outputs.appListenRuleId.value]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.50.24.23643",
+              "templateHash": "9434732174716282789"
+            }
+          },
+          "parameters": {
+            "keyVaultName": {
+              "type": "string",
+              "metadata": {
+                "description": "Key Vault name for application secrets."
+              }
+            },
+            "serviceBusNamespaceName": {
+              "type": "string",
+              "metadata": {
+                "description": "Service Bus namespace name."
+              }
+            },
+            "serviceBusListenRuleId": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource ID of the namespace Listen authorization rule (app-listen)."
+              }
+            }
+          },
+          "resources": [
+            {
+              "type": "Microsoft.KeyVault/vaults/secrets",
+              "apiVersion": "2023-07-01",
+              "name": "[format('{0}/{1}', parameters('keyVaultName'), 'servicebus-listen-connection-string')]",
+              "properties": {
+                "value": "[format('Endpoint=sb://{0}.servicebus.windows.net/;SharedAccessKeyName=app-listen;SharedAccessKey={1}', parameters('serviceBusNamespaceName'), listKeys(parameters('serviceBusListenRuleId'), '2022-10-01-preview').primaryKey)]"
+              }
+            }
+          ]
+        }
+      },
+      "dependsOn": [
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment')]",
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment')]"
       ]
     },
     {
@@ -1051,8 +1164,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.49.2.45890",
-              "templateHash": "15025093063097646764"
+              "version": "0.50.24.23643",
+              "templateHash": "13875598319576531614"
             }
           },
           "parameters": {
@@ -1192,6 +1305,9 @@
               "type": "Microsoft.Devices/IotHubs/eventHubEndpoints/ConsumerGroups",
               "apiVersion": "2023-06-30",
               "name": "[format('{0}/{1}/{2}', variables('iotHubName'), 'events', parameters('databricksConsumerGroup'))]",
+              "properties": {
+                "name": "[parameters('databricksConsumerGroup')]"
+              },
               "dependsOn": [
                 "[resourceId('Microsoft.Devices/IotHubs', variables('iotHubName'))]"
               ]
@@ -1237,7 +1353,7 @@
               "apiVersion": "2023-07-01",
               "name": "[format('{0}/{1}', parameters('keyVaultName'), 'iot-eventhub-connection-string')]",
               "properties": {
-                "value": "[format('HostName={0};SharedAccessKeyName=service;SharedAccessKey={1}', reference(resourceId('Microsoft.Devices/IotHubs', variables('iotHubName')), '2023-06-30').hostName, listKeys(resourceId('Microsoft.Devices/IotHubs/iotHubKeys', variables('iotHubName'), 'service'), '2023-06-30').primaryKey)]"
+                "value": "[format('HostName={0};SharedAccessKeyName=service;SharedAccessKey={1}', reference(resourceId('Microsoft.Devices/IotHubs', variables('iotHubName')), '2023-06-30').hostName, first(filter(listKeys(resourceId('Microsoft.Devices/IotHubs', variables('iotHubName')), '2023-06-30').value, lambda('policy', equals(lambdaVariables('policy').keyName, 'service')))).primaryKey)]"
               },
               "dependsOn": [
                 "[resourceId('Microsoft.Devices/IotHubs', variables('iotHubName'))]"
@@ -1341,8 +1457,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.49.2.45890",
-              "templateHash": "6478545667544533293"
+              "version": "0.50.24.23643",
+              "templateHash": "12092403082605032478"
             }
           },
           "parameters": {
@@ -1401,6 +1517,9 @@
               }
             }
           },
+          "variables": {
+            "storageDnsSuffix": "[environment().suffixes.storage]"
+          },
           "resources": [
             {
               "type": "Microsoft.Network/privateDnsZones",
@@ -1419,14 +1538,14 @@
             {
               "type": "Microsoft.Network/privateDnsZones",
               "apiVersion": "2020-06-01",
-              "name": "privatelink.blob.core.windows.net",
+              "name": "[format('privatelink.blob.{0}', variables('storageDnsSuffix'))]",
               "location": "global",
               "tags": "[parameters('tags')]"
             },
             {
               "type": "Microsoft.Network/privateDnsZones",
               "apiVersion": "2020-06-01",
-              "name": "privatelink.dfs.core.windows.net",
+              "name": "[format('privatelink.dfs.{0}', variables('storageDnsSuffix'))]",
               "location": "global",
               "tags": "[parameters('tags')]"
             },
@@ -1470,7 +1589,7 @@
             {
               "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
               "apiVersion": "2020-06-01",
-              "name": "[format('{0}/{1}', 'privatelink.blob.core.windows.net', format('link-{0}', parameters('namePrefix')))]",
+              "name": "[format('{0}/{1}', format('privatelink.blob.{0}', variables('storageDnsSuffix')), format('link-{0}', parameters('namePrefix')))]",
               "location": "global",
               "properties": {
                 "virtualNetwork": {
@@ -1479,13 +1598,13 @@
                 "registrationEnabled": false
               },
               "dependsOn": [
-                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.blob.core.windows.net')]"
+                "[resourceId('Microsoft.Network/privateDnsZones', format('privatelink.blob.{0}', variables('storageDnsSuffix')))]"
               ]
             },
             {
               "type": "Microsoft.Network/privateDnsZones/virtualNetworkLinks",
               "apiVersion": "2020-06-01",
-              "name": "[format('{0}/{1}', 'privatelink.dfs.core.windows.net', format('link-{0}', parameters('namePrefix')))]",
+              "name": "[format('{0}/{1}', format('privatelink.dfs.{0}', variables('storageDnsSuffix')), format('link-{0}', parameters('namePrefix')))]",
               "location": "global",
               "properties": {
                 "virtualNetwork": {
@@ -1494,7 +1613,7 @@
                 "registrationEnabled": false
               },
               "dependsOn": [
-                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.dfs.core.windows.net')]"
+                "[resourceId('Microsoft.Network/privateDnsZones', format('privatelink.dfs.{0}', variables('storageDnsSuffix')))]"
               ]
             },
             {
@@ -1628,13 +1747,13 @@
                   {
                     "name": "blob-dns",
                     "properties": {
-                      "privateDnsZoneId": "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.blob.core.windows.net')]"
+                      "privateDnsZoneId": "[resourceId('Microsoft.Network/privateDnsZones', format('privatelink.blob.{0}', variables('storageDnsSuffix')))]"
                     }
                   }
                 ]
               },
               "dependsOn": [
-                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.blob.core.windows.net')]",
+                "[resourceId('Microsoft.Network/privateDnsZones', format('privatelink.blob.{0}', variables('storageDnsSuffix')))]",
                 "[resourceId('Microsoft.Network/privateEndpoints', format('pe-st-blob-{0}', parameters('namePrefix')))]"
               ]
             },
@@ -1670,13 +1789,13 @@
                   {
                     "name": "dfs-dns",
                     "properties": {
-                      "privateDnsZoneId": "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.dfs.core.windows.net')]"
+                      "privateDnsZoneId": "[resourceId('Microsoft.Network/privateDnsZones', format('privatelink.dfs.{0}', variables('storageDnsSuffix')))]"
                     }
                   }
                 ]
               },
               "dependsOn": [
-                "[resourceId('Microsoft.Network/privateDnsZones', 'privatelink.dfs.core.windows.net')]",
+                "[resourceId('Microsoft.Network/privateDnsZones', format('privatelink.dfs.{0}', variables('storageDnsSuffix')))]",
                 "[resourceId('Microsoft.Network/privateEndpoints', format('pe-st-dfs-{0}', parameters('namePrefix')))]"
               ]
             },
@@ -1799,8 +1918,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.49.2.45890",
-              "templateHash": "7902519570482056366"
+              "version": "0.50.24.23643",
+              "templateHash": "17748896902252130470"
             }
           },
           "parameters": {
@@ -1882,9 +2001,21 @@
           },
           "variables": {
             "workspaceName": "[format('dbw-{0}-{1}', parameters('namePrefix'), parameters('suffix'))]",
+            "accessConnectorName": "[format('dbw-ac-{0}-{1}', parameters('namePrefix'), parameters('suffix'))]",
             "resolvedWorkspaceSku": "[if(parameters('enableVnetInjection'), 'premium', parameters('workspaceSku'))]"
           },
           "resources": [
+            {
+              "type": "Microsoft.Databricks/accessConnectors",
+              "apiVersion": "2024-05-01",
+              "name": "[variables('accessConnectorName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {}
+            },
             {
               "type": "Microsoft.Databricks/workspaces",
               "apiVersion": "2024-05-01",
@@ -1894,14 +2025,18 @@
               "sku": {
                 "name": "[variables('resolvedWorkspaceSku')]"
               },
-              "identity": {
-                "type": "SystemAssigned"
-              },
               "properties": {
                 "managedResourceGroupId": "[parameters('managedResourceGroupId')]",
+                "accessConnector": {
+                  "id": "[resourceId('Microsoft.Databricks/accessConnectors', variables('accessConnectorName'))]",
+                  "identityType": "SystemAssigned"
+                },
                 "publicNetworkAccess": "[if(parameters('enableVnetInjection'), 'Disabled', 'Enabled')]",
                 "parameters": "[if(parameters('enableVnetInjection'), createObject('customVirtualNetworkId', createObject('value', split(parameters('databricksHostSubnetId'), '/subnets/')[0]), 'customPublicSubnetName', createObject('value', last(split(parameters('databricksHostSubnetId'), '/'))), 'customPrivateSubnetName', createObject('value', last(split(parameters('databricksContainerSubnetId'), '/'))), 'enableNoPublicIp', createObject('value', parameters('enableNoPublicIp'))), createObject('enableNoPublicIp', createObject('value', false())))]"
-              }
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.Databricks/accessConnectors', variables('accessConnectorName'))]"
+              ]
             },
             {
               "type": "Microsoft.Authorization/roleAssignments",
@@ -1910,10 +2045,11 @@
               "name": "[guid(resourceId('Microsoft.Storage/storageAccounts', parameters('storageAccountName')), resourceId('Microsoft.Databricks/workspaces', variables('workspaceName')), 'dbw-storage-blob')]",
               "properties": {
                 "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'ba92f5b4-2d11-453d-a403-e96b0029c9fe')]",
-                "principalId": "[reference(resourceId('Microsoft.Databricks/workspaces', variables('workspaceName')), '2024-05-01', 'full').identity.principalId]",
+                "principalId": "[reference(resourceId('Microsoft.Databricks/accessConnectors', variables('accessConnectorName')), '2024-05-01', 'full').identity.principalId]",
                 "principalType": "ServicePrincipal"
               },
               "dependsOn": [
+                "[resourceId('Microsoft.Databricks/accessConnectors', variables('accessConnectorName'))]",
                 "[resourceId('Microsoft.Databricks/workspaces', variables('workspaceName'))]"
               ]
             }
@@ -1933,7 +2069,7 @@
             },
             "workspacePrincipalId": {
               "type": "string",
-              "value": "[reference(resourceId('Microsoft.Databricks/workspaces', variables('workspaceName')), '2024-05-01', 'full').identity.principalId]"
+              "value": "[reference(resourceId('Microsoft.Databricks/accessConnectors', variables('accessConnectorName')), '2024-05-01', 'full').identity.principalId]"
             }
           }
         }
@@ -1943,6 +2079,108 @@
         "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'network-deployment')]",
         "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]",
         "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'storage-deployment')]"
+      ]
+    },
+    {
+      "condition": "[parameters('deployWorkloadContainers')]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "acr-deployment",
+      "resourceGroup": "[format('rg-{0}', variables('namePrefix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "namePrefix": {
+            "value": "[variables('namePrefix')]"
+          },
+          "suffix": {
+            "value": "[variables('suffix')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "tags": {
+            "value": "[variables('mergedTags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.50.24.23643",
+              "templateHash": "11386458042866681917"
+            }
+          },
+          "parameters": {
+            "namePrefix": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource name prefix (project-environment)."
+              }
+            },
+            "suffix": {
+              "type": "string",
+              "minLength": 5,
+              "maxLength": 5,
+              "metadata": {
+                "description": "Short suffix for global uniqueness (main.bicep always supplies five characters)."
+              }
+            },
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "Azure region."
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Common tags."
+              }
+            }
+          },
+          "variables": {
+            "registryName": "[toLower(take(format('acr{0}{1}', replace(parameters('namePrefix'), '-', ''), parameters('suffix')), 50))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.ContainerRegistry/registries",
+              "apiVersion": "2023-07-01",
+              "name": "[variables('registryName')]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "sku": {
+                "name": "Basic"
+              },
+              "properties": {
+                "adminUserEnabled": false,
+                "publicNetworkAccess": "Enabled"
+              }
+            }
+          ],
+          "outputs": {
+            "registryId": {
+              "type": "string",
+              "value": "[resourceId('Microsoft.ContainerRegistry/registries', variables('registryName'))]"
+            },
+            "registryName": {
+              "type": "string",
+              "value": "[variables('registryName')]"
+            },
+            "loginServer": {
+              "type": "string",
+              "value": "[reference(resourceId('Microsoft.ContainerRegistry/registries', variables('registryName')), '2023-07-01').loginServer]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]"
       ]
     },
     {
@@ -1979,8 +2217,8 @@
           "metadata": {
             "_generator": {
               "name": "bicep",
-              "version": "0.49.2.45890",
-              "templateHash": "3049330838200138633"
+              "version": "0.50.24.23643",
+              "templateHash": "1000847496106561995"
             }
           },
           "parameters": {
@@ -2061,6 +2299,361 @@
         "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'network-deployment')]",
         "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]"
       ]
+    },
+    {
+      "condition": "[and(and(and(parameters('deployWorkloadContainers'), parameters('enablePrivateNetworking')), not(empty(parameters('simulatorImage')))), not(empty(parameters('monitoringTapImage'))))]",
+      "type": "Microsoft.Resources/deployments",
+      "apiVersion": "2025-04-01",
+      "name": "simulator-workloads-deployment",
+      "resourceGroup": "[format('rg-{0}', variables('namePrefix'))]",
+      "properties": {
+        "expressionEvaluationOptions": {
+          "scope": "inner"
+        },
+        "mode": "Incremental",
+        "parameters": {
+          "namePrefix": {
+            "value": "[variables('namePrefix')]"
+          },
+          "location": {
+            "value": "[parameters('location')]"
+          },
+          "containerAppsEnvironmentId": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'container-apps-deployment'), '2025-04-01').outputs.containerAppsEnvironmentId.value]"
+          },
+          "keyVaultUri": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment'), '2025-04-01').outputs.keyVaultUri.value]"
+          },
+          "keyVaultName": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment'), '2025-04-01').outputs.keyVaultName.value]"
+          },
+          "acrName": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'acr-deployment'), '2025-04-01').outputs.registryName.value]"
+          },
+          "acrLoginServer": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'acr-deployment'), '2025-04-01').outputs.loginServer.value]"
+          },
+          "simulatorImage": {
+            "value": "[parameters('simulatorImage')]"
+          },
+          "monitoringTapImage": {
+            "value": "[parameters('monitoringTapImage')]"
+          },
+          "serviceBusTopicName": {
+            "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment'), '2025-04-01').outputs.topicName.value]"
+          },
+          "tags": {
+            "value": "[variables('mergedTags')]"
+          }
+        },
+        "template": {
+          "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+          "contentVersion": "1.0.0.0",
+          "metadata": {
+            "_generator": {
+              "name": "bicep",
+              "version": "0.50.24.23643",
+              "templateHash": "15101976988174133510"
+            }
+          },
+          "parameters": {
+            "namePrefix": {
+              "type": "string",
+              "metadata": {
+                "description": "Resource name prefix (project-environment)."
+              }
+            },
+            "location": {
+              "type": "string",
+              "metadata": {
+                "description": "Azure region."
+              }
+            },
+            "containerAppsEnvironmentId": {
+              "type": "string",
+              "metadata": {
+                "description": "Container Apps managed environment resource ID."
+              }
+            },
+            "keyVaultUri": {
+              "type": "string",
+              "minLength": 12,
+              "metadata": {
+                "description": "Key Vault URI (trailing slash optional; must be a valid vault URL)."
+              }
+            },
+            "acrName": {
+              "type": "string",
+              "metadata": {
+                "description": "ACR name for AcrPull role scope."
+              }
+            },
+            "keyVaultName": {
+              "type": "string",
+              "metadata": {
+                "description": "Key Vault name for Secrets User role scope."
+              }
+            },
+            "acrLoginServer": {
+              "type": "string",
+              "metadata": {
+                "description": "ACR login server hostname."
+              }
+            },
+            "simulatorImage": {
+              "type": "string",
+              "metadata": {
+                "description": "Full image reference for the trip simulator container."
+              }
+            },
+            "monitoringTapImage": {
+              "type": "string",
+              "metadata": {
+                "description": "Full image reference for the monitoring-tap consumer."
+              }
+            },
+            "serviceBusTopicName": {
+              "type": "string",
+              "metadata": {
+                "description": "Service Bus topic name for the monitoring consumer."
+              }
+            },
+            "simulatorRate": {
+              "type": "string",
+              "defaultValue": "10",
+              "metadata": {
+                "description": "Target aggregate simulator message rate (env SIMULATOR_RATE)."
+              }
+            },
+            "simulatorBatchSize": {
+              "type": "string",
+              "defaultValue": "1",
+              "metadata": {
+                "description": "Simulator batch size env var."
+              }
+            },
+            "simulatorConcurrency": {
+              "type": "string",
+              "defaultValue": "1",
+              "metadata": {
+                "description": "Simulator worker concurrency env var."
+              }
+            },
+            "tags": {
+              "type": "object",
+              "metadata": {
+                "description": "Common tags."
+              }
+            }
+          },
+          "variables": {
+            "keyVaultBase": "[if(endsWith(parameters('keyVaultUri'), '/'), substring(parameters('keyVaultUri'), 0, sub(length(parameters('keyVaultUri')), 1)), parameters('keyVaultUri'))]",
+            "iotSecretUrl": "[format('{0}/secrets/iot-device-connection-string', variables('keyVaultBase'))]",
+            "sbSecretUrl": "[format('{0}/secrets/servicebus-listen-connection-string', variables('keyVaultBase'))]"
+          },
+          "resources": [
+            {
+              "type": "Microsoft.App/containerApps",
+              "apiVersion": "2024-03-01",
+              "name": "[format('ca-simulator-{0}', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "managedEnvironmentId": "[parameters('containerAppsEnvironmentId')]",
+                "configuration": {
+                  "activeRevisionsMode": "Single",
+                  "secrets": [
+                    {
+                      "name": "iot-device-connection-string",
+                      "keyVaultUrl": "[variables('iotSecretUrl')]",
+                      "identity": "system"
+                    }
+                  ],
+                  "registries": [
+                    {
+                      "server": "[parameters('acrLoginServer')]",
+                      "identity": "system"
+                    }
+                  ]
+                },
+                "template": {
+                  "containers": [
+                    {
+                      "name": "trip-simulator",
+                      "image": "[parameters('simulatorImage')]",
+                      "env": [
+                        {
+                          "name": "IOT_DEVICE_CONNECTION_STRING",
+                          "secretRef": "iot-device-connection-string"
+                        },
+                        {
+                          "name": "SIMULATOR_RATE",
+                          "value": "[parameters('simulatorRate')]"
+                        },
+                        {
+                          "name": "SIMULATOR_BATCH_SIZE",
+                          "value": "[parameters('simulatorBatchSize')]"
+                        },
+                        {
+                          "name": "SIMULATOR_CONCURRENCY",
+                          "value": "[parameters('simulatorConcurrency')]"
+                        },
+                        {
+                          "name": "SIMULATOR_LOOP",
+                          "value": "true"
+                        }
+                      ],
+                      "resources": {
+                        "cpu": "[json('0.5')]",
+                        "memory": "1Gi"
+                      }
+                    }
+                  ],
+                  "scale": {
+                    "minReplicas": 1,
+                    "maxReplicas": 1
+                  }
+                }
+              }
+            },
+            {
+              "type": "Microsoft.App/containerApps",
+              "apiVersion": "2024-03-01",
+              "name": "[format('ca-monitoring-tap-{0}', parameters('namePrefix'))]",
+              "location": "[parameters('location')]",
+              "tags": "[parameters('tags')]",
+              "identity": {
+                "type": "SystemAssigned"
+              },
+              "properties": {
+                "managedEnvironmentId": "[parameters('containerAppsEnvironmentId')]",
+                "configuration": {
+                  "activeRevisionsMode": "Single",
+                  "secrets": [
+                    {
+                      "name": "servicebus-listen-connection-string",
+                      "keyVaultUrl": "[variables('sbSecretUrl')]",
+                      "identity": "system"
+                    }
+                  ],
+                  "registries": [
+                    {
+                      "server": "[parameters('acrLoginServer')]",
+                      "identity": "system"
+                    }
+                  ]
+                },
+                "template": {
+                  "containers": [
+                    {
+                      "name": "monitoring-tap",
+                      "image": "[parameters('monitoringTapImage')]",
+                      "env": [
+                        {
+                          "name": "SERVICEBUS_CONNECTION_STRING",
+                          "secretRef": "servicebus-listen-connection-string"
+                        },
+                        {
+                          "name": "SERVICEBUS_TOPIC_NAME",
+                          "value": "[parameters('serviceBusTopicName')]"
+                        },
+                        {
+                          "name": "SERVICEBUS_SUBSCRIPTION_NAME",
+                          "value": "monitoring-tap"
+                        }
+                      ],
+                      "resources": {
+                        "cpu": "[json('0.25')]",
+                        "memory": "0.5Gi"
+                      }
+                    }
+                  ],
+                  "scale": {
+                    "minReplicas": 1,
+                    "maxReplicas": 1
+                  }
+                }
+              }
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.ContainerRegistry/registries', parameters('acrName'))]",
+              "name": "[guid(resourceId('Microsoft.ContainerRegistry/registries', parameters('acrName')), resourceId('Microsoft.App/containerApps', format('ca-simulator-{0}', parameters('namePrefix'))), 'AcrPull')]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')]",
+                "principalId": "[reference(resourceId('Microsoft.App/containerApps', format('ca-simulator-{0}', parameters('namePrefix'))), '2024-03-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.App/containerApps', format('ca-simulator-{0}', parameters('namePrefix')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName'))]",
+              "name": "[guid(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), resourceId('Microsoft.App/containerApps', format('ca-simulator-{0}', parameters('namePrefix'))), 'KV Secrets User')]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')]",
+                "principalId": "[reference(resourceId('Microsoft.App/containerApps', format('ca-simulator-{0}', parameters('namePrefix'))), '2024-03-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.App/containerApps', format('ca-simulator-{0}', parameters('namePrefix')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.ContainerRegistry/registries', parameters('acrName'))]",
+              "name": "[guid(resourceId('Microsoft.ContainerRegistry/registries', parameters('acrName')), resourceId('Microsoft.App/containerApps', format('ca-monitoring-tap-{0}', parameters('namePrefix'))), 'AcrPull')]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '7f951dda-4ed3-4680-a7ca-43fe172d538d')]",
+                "principalId": "[reference(resourceId('Microsoft.App/containerApps', format('ca-monitoring-tap-{0}', parameters('namePrefix'))), '2024-03-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.App/containerApps', format('ca-monitoring-tap-{0}', parameters('namePrefix')))]"
+              ]
+            },
+            {
+              "type": "Microsoft.Authorization/roleAssignments",
+              "apiVersion": "2022-04-01",
+              "scope": "[resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName'))]",
+              "name": "[guid(resourceId('Microsoft.KeyVault/vaults', parameters('keyVaultName')), resourceId('Microsoft.App/containerApps', format('ca-monitoring-tap-{0}', parameters('namePrefix'))), 'KV Secrets User')]",
+              "properties": {
+                "roleDefinitionId": "[subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')]",
+                "principalId": "[reference(resourceId('Microsoft.App/containerApps', format('ca-monitoring-tap-{0}', parameters('namePrefix'))), '2024-03-01', 'full').identity.principalId]",
+                "principalType": "ServicePrincipal"
+              },
+              "dependsOn": [
+                "[resourceId('Microsoft.App/containerApps', format('ca-monitoring-tap-{0}', parameters('namePrefix')))]"
+              ]
+            }
+          ],
+          "outputs": {
+            "simulatorContainerAppName": {
+              "type": "string",
+              "value": "[format('ca-simulator-{0}', parameters('namePrefix'))]"
+            },
+            "monitoringTapContainerAppName": {
+              "type": "string",
+              "value": "[format('ca-monitoring-tap-{0}', parameters('namePrefix'))]"
+            }
+          }
+        }
+      },
+      "dependsOn": [
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'acr-deployment')]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'container-apps-deployment')]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'messaging-deployment')]",
+        "[subscriptionResourceId('Microsoft.Resources/resourceGroups', format('rg-{0}', variables('namePrefix')))]",
+        "[extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'security-deployment')]"
+      ]
     }
   ],
   "outputs": {
@@ -2135,6 +2728,18 @@
     "containerAppsEnvironmentName": {
       "type": "string",
       "value": "[if(parameters('enablePrivateNetworking'), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'container-apps-deployment'), '2025-04-01').outputs.containerAppsEnvironmentName.value, '')]"
+    },
+    "acrLoginServer": {
+      "type": "string",
+      "value": "[if(parameters('deployWorkloadContainers'), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'acr-deployment'), '2025-04-01').outputs.loginServer.value, '')]"
+    },
+    "simulatorContainerAppName": {
+      "type": "string",
+      "value": "[if(and(and(parameters('deployWorkloadContainers'), parameters('enablePrivateNetworking')), not(empty(parameters('simulatorImage')))), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'simulator-workloads-deployment'), '2025-04-01').outputs.simulatorContainerAppName.value, '')]"
+    },
+    "monitoringTapContainerAppName": {
+      "type": "string",
+      "value": "[if(and(and(parameters('deployWorkloadContainers'), parameters('enablePrivateNetworking')), not(empty(parameters('monitoringTapImage')))), reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'simulator-workloads-deployment'), '2025-04-01').outputs.monitoringTapContainerAppName.value, '')]"
     }
   }
 }

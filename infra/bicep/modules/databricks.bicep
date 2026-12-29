@@ -36,11 +36,24 @@ param enableNoPublicIp bool = false
 param tags object
 
 var workspaceName = 'dbw-${namePrefix}-${suffix}'
+var accessConnectorName = 'dbw-ac-${namePrefix}-${suffix}'
 // Azure requires Premium before customer-managed VNet / secure cluster connectivity.
 var resolvedWorkspaceSku = enableVnetInjection ? 'premium' : workspaceSku
 
 resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' existing = {
   name: storageAccountName
+}
+
+// Workspace-scoped managed identity for storage RBAC is modeled as an Access Connector (2024-05-01+).
+// See https://learn.microsoft.com/azure/templates/microsoft.databricks/2024-05-01/workspaces
+resource accessConnector 'Microsoft.Databricks/accessConnectors@2024-05-01' = {
+  name: accessConnectorName
+  location: location
+  tags: tags
+  identity: {
+    type: 'SystemAssigned'
+  }
+  properties: {}
 }
 
 resource workspace 'Microsoft.Databricks/workspaces@2024-05-01' = {
@@ -50,11 +63,12 @@ resource workspace 'Microsoft.Databricks/workspaces@2024-05-01' = {
   sku: {
     name: resolvedWorkspaceSku
   }
-  identity: {
-    type: 'SystemAssigned'
-  }
   properties: {
     managedResourceGroupId: managedResourceGroupId
+    accessConnector: {
+      id: accessConnector.id
+      identityType: 'SystemAssigned'
+    }
     publicNetworkAccess: enableVnetInjection ? 'Disabled' : 'Enabled'
     parameters: enableVnetInjection ? {
       customVirtualNetworkId: {
@@ -85,7 +99,7 @@ resource storageBlobContributor 'Microsoft.Authorization/roleAssignments@2022-04
       'Microsoft.Authorization/roleDefinitions',
       'ba92f5b4-2d11-453d-a403-e96b0029c9fe'
     )
-    principalId: workspace.identity.principalId
+    principalId: accessConnector.identity.principalId
     principalType: 'ServicePrincipal'
   }
 }
@@ -93,4 +107,4 @@ resource storageBlobContributor 'Microsoft.Authorization/roleAssignments@2022-04
 output workspaceId string = workspace.id
 output workspaceName string = workspace.name
 output workspaceUrl string = workspace.properties.workspaceUrl
-output workspacePrincipalId string = workspace.identity.principalId
+output workspacePrincipalId string = accessConnector.identity.principalId

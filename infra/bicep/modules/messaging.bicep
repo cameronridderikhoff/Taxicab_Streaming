@@ -62,6 +62,17 @@ resource monitoringTapSub 'Microsoft.ServiceBus/namespaces/topics/subscriptions@
   }
 }
 
+// Namespace Listen rule for the monitoring-tap consumer (Phase 4).
+resource appListenRule 'Microsoft.ServiceBus/namespaces/AuthorizationRules@2022-10-01-preview' = {
+  parent: namespace
+  name: 'app-listen'
+  properties: {
+    rights: [
+      'Listen'
+    ]
+  }
+}
+
 // Send-only rule used by IoT Hub message routing to the taxi-trips topic.
 resource iotHubSendRule 'Microsoft.ServiceBus/namespaces/topics/authorizationRules@2022-10-01-preview' = {
   parent: tripsTopic
@@ -99,3 +110,5 @@ output topicName string = tripsTopic.name
 output fabricSubscriptionName string = fabricStreamSub.name
 output iotHubSendRuleId string = iotHubSendRule.id
 output iotHubSendRuleName string = iotHubSendRule.name
+output appListenRuleId string = appListenRule.id
+output appListenRuleName string = appListenRule.name

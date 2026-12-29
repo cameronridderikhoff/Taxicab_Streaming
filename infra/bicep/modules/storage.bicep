@@ -1,7 +1,9 @@
 @description('Resource name prefix (project-environment).')
 param namePrefix string
 
-@description('Short suffix for global uniqueness.')
+@description('Short suffix for global uniqueness (main.bicep always supplies five characters).')
+@minLength(5)
+@maxLength(5)
 param suffix string
 
 @description('Azure region.')

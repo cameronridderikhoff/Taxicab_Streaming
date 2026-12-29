@@ -25,6 +25,8 @@ param iotHubId string
 @description('Common tags.')
 param tags object
 
+var storageDnsSuffix = environment().suffixes.storage
+
 resource dnsZoneServiceBus 'Microsoft.Network/privateDnsZones@2020-06-01' = {
   name: 'privatelink.servicebus.windows.net'
   location: 'global'
@@ -38,13 +40,13 @@ resource dnsZoneKeyVault 'Microsoft.Network/privateDnsZones@2020-06-01' = {
 }
 
 resource dnsZoneBlob 'Microsoft.Network/privateDnsZones@2020-06-01' = {
-  name: 'privatelink.blob.core.windows.net'
+  name: 'privatelink.blob.${storageDnsSuffix}'
   location: 'global'
   tags: tags
 }
 
 resource dnsZoneDfs 'Microsoft.Network/privateDnsZones@2020-06-01' = {
-  name: 'privatelink.dfs.core.windows.net'
+  name: 'privatelink.dfs.${storageDnsSuffix}'
   location: 'global'
   tags: tags
 }

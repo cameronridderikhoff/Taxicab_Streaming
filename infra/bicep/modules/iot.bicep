@@ -88,7 +88,7 @@ resource simulatorDevice 'Microsoft.Devices/IotHubs/devices@2023-06-30' = {
 }
 
 // `existing` here is NOT “already deployed in Azure.” It means: do not CREATE this child in
-// this block—only reference it so another resource can use it as a parent / listKeys target.
+// this block—only reference it so the consumer group can declare the correct parent type.
 // The `events` endpoint is created by eventHubEndpoints.events on the iotHub resource above.
 resource eventsEndpoint 'Microsoft.Devices/IotHubs/eventHubEndpoints@2023-06-30' existing = {
   parent: iotHub
@@ -98,12 +98,9 @@ resource eventsEndpoint 'Microsoft.Devices/IotHubs/eventHubEndpoints@2023-06-30'
 resource databricksConsumerGroupResource 'Microsoft.Devices/IotHubs/eventHubEndpoints/consumerGroups@2023-06-30' = {
   parent: eventsEndpoint
   name: databricksConsumerGroup
-}
-
-// Built-in IoT Hub policy (always present on a new hub); reference only, for listKeys.
-resource iotHubServiceKey 'Microsoft.Devices/IotHubs/iotHubKeys@2023-06-30' existing = {
-  parent: iotHub
-  name: 'service'
+  properties: {
+    name: databricksConsumerGroup
+  }
 }
 
 resource iotDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = {
@@ -126,9 +123,9 @@ resource iotDiagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-previe
   }
 }
 
-var devicePrimaryKey = listKeys(simulatorDevice.id, '2023-06-30').primaryKey
+var devicePrimaryKey = simulatorDevice.listKeys().primaryKey
 var deviceConnectionString = 'HostName=${iotHub.properties.hostName};DeviceId=${deviceId};SharedAccessKey=${devicePrimaryKey}'
-var eventHubServiceKey = listKeys(iotHubServiceKey.id, '2023-06-30').primaryKey
+var eventHubServiceKey = first(filter(iotHub.listKeys().value, policy => policy.keyName == 'service')).primaryKey
 var eventHubConnectionString = 'HostName=${iotHub.properties.hostName};SharedAccessKeyName=service;SharedAccessKey=${eventHubServiceKey}'
 // Entity path for the built-in events endpoint (Spark Event Hubs connector).
 var eventHubEntityPath = 'messages/events'

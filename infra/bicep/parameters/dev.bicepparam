@@ -11,3 +11,8 @@ param servicebusCapacity = 1
 // Phase 3 (DataOps 01): set false for a public bootstrap deploy, then redeploy with true.
 // Greenfield: can be true if you deploy from a host that resolves private DNS (e.g. jump box in the VNet).
 param enablePrivateNetworking = true
+
+// Phase 4 Container Apps: build/push images first, then set deployWorkloadContainers = true.
+param deployWorkloadContainers = false
+param simulatorImage = ''
+param monitoringTapImage = ''

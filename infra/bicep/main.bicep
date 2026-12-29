@@ -29,6 +29,15 @@ param databricksWorkspaceSku string = 'standard'
 @description('Phase 3 (DataOps 01): private endpoints, public access disabled, Databricks VNet injection, Container Apps env.')
 param enablePrivateNetworking bool = false
 
+@description('Phase 4: provision ACR (and Container Apps when images are set). Requires enablePrivateNetworking.')
+param deployWorkloadContainers bool = false
+
+@description('Full ACR image ref for the trip simulator (required when deployWorkloadContainers is true).')
+param simulatorImage string = ''
+
+@description('Full ACR image ref for the monitoring-tap consumer.')
+param monitoringTapImage string = ''
+
 @description('VNet CIDR. Subnets are carved out with /24 prefixes.')
 param addressSpace string = '10.20.0.0/16'
 
@@ -122,6 +131,16 @@ module messaging 'modules/messaging.bicep' = {
   }
 }
 
+module appSecrets 'modules/app-secrets.bicep' = {
+  scope: rg
+  name: 'app-secrets-deployment'
+  params: {
+    keyVaultName: security.outputs.keyVaultName
+    serviceBusNamespaceName: messaging.outputs.namespaceName
+    serviceBusListenRuleId: messaging.outputs.appListenRuleId
+  }
+}
+
 module iot 'modules/iot.bicep' = {
   scope: rg
   name: 'iot-deployment'
@@ -173,6 +192,17 @@ module databricks 'modules/databricks.bicep' = {
   }
 }
 
+module acr 'modules/acr.bicep' = if (deployWorkloadContainers) {
+  scope: rg
+  name: 'acr-deployment'
+  params: {
+    namePrefix: namePrefix
+    suffix: suffix
+    location: location
+    tags: mergedTags
+  }
+}
+
 module containerApps 'modules/container-apps.bicep' = if (enablePrivateNetworking) {
   scope: rg
   name: 'container-apps-deployment'
@@ -181,6 +211,24 @@ module containerApps 'modules/container-apps.bicep' = if (enablePrivateNetworkin
     location: location
     infrastructureSubnetId: network.outputs.subnetIds.simulator
     logAnalyticsWorkspaceId: monitoring.outputs.workspaceId
+    tags: mergedTags
+  }
+}
+
+module simulatorWorkloads 'modules/simulator-workloads.bicep' = if (deployWorkloadContainers && enablePrivateNetworking && !empty(simulatorImage) && !empty(monitoringTapImage)) {
+  scope: rg
+  name: 'simulator-workloads-deployment'
+  params: {
+    namePrefix: namePrefix
+    location: location
+    containerAppsEnvironmentId: containerApps!.outputs.containerAppsEnvironmentId
+    keyVaultUri: security.outputs.keyVaultUri
+    keyVaultName: security.outputs.keyVaultName
+    acrName: acr!.outputs.registryName
+    acrLoginServer: acr!.outputs.loginServer
+    simulatorImage: simulatorImage
+    monitoringTapImage: monitoringTapImage
+    serviceBusTopicName: messaging.outputs.topicName
     tags: mergedTags
   }
 }
@@ -203,3 +251,6 @@ output iotDeviceId string = iot.outputs.deviceId
 output databricksWorkspaceUrl string = databricks.outputs.workspaceUrl
 output databricksWorkspaceId string = databricks.outputs.workspaceId
 output containerAppsEnvironmentName string = enablePrivateNetworking ? containerApps!.outputs.containerAppsEnvironmentName : ''
+output acrLoginServer string = deployWorkloadContainers ? acr!.outputs.loginServer : ''
+output simulatorContainerAppName string = (deployWorkloadContainers && enablePrivateNetworking && !empty(simulatorImage)) ? simulatorWorkloads!.outputs.simulatorContainerAppName : ''
+output monitoringTapContainerAppName string = (deployWorkloadContainers && enablePrivateNetworking && !empty(monitoringTapImage)) ? simulatorWorkloads!.outputs.monitoringTapContainerAppName : ''
