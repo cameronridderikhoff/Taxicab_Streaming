@@ -14,6 +14,7 @@ from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql.functions import avg, col, count, current_timestamp, from_json, window
 from pyspark.sql.types import DoubleType, StringType, StructField, StructType
 
+from medallion_stream_lib import build_eventhub_connection_string, parse_args
 
 TRIP_SCHEMA = StructType(
     [
@@ -29,18 +30,6 @@ TRIP_SCHEMA = StructType(
 )
 
 
-def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Taxicab medallion structured streaming job")
-    parser.add_argument("--secret-scope", default="taxicab-kv", help="Databricks secret scope name")
-    parser.add_argument("--storage-account", required=True, help="ADLS Gen2 storage account name")
-    parser.add_argument("--filesystem", default="processed", help="ADLS container / filesystem")
-    parser.add_argument("--trigger-interval", default="10 seconds", help="Structured Streaming trigger interval")
-    parser.add_argument("--max-events-per-trigger", default="10000", help="Source maxEventsPerTrigger cap")
-    parser.add_argument("--watermark-delay", default="10 minutes", help="Watermark for silver aggregations")
-    parser.add_argument("--shuffle-partitions", default="8", help="spark.sql.shuffle.partitions for this session")
-    return parser.parse_args()
-
-
 def get_dbutils(spark: SparkSession):
     from pyspark.dbutils import DBUtils  # type: ignore
 
@@ -48,7 +37,9 @@ def get_dbutils(spark: SparkSession):
 
 
 def configure_adls_auth(spark: SparkSession, storage_account: str) -> None:
-    spark.conf.set(f"fs.azure.account.auth.type.{storage_account}.dfs.core.windows.net", "OAuth")
+    spark.conf.set(
+        f"fs.azure.account.auth.type.{storage_account}.dfs.core.windows.net", "OAuth"
+    )
     spark.conf.set(
         f"fs.azure.account.oauth.provider.type.{storage_account}.dfs.core.windows.net",
         "org.apache.hadoop.fs.azurebfs.oauth2.MsiTokenProvider",
@@ -58,15 +49,17 @@ def configure_adls_auth(spark: SparkSession, storage_account: str) -> None:
 def read_telemetry_stream(spark: SparkSession, args: argparse.Namespace) -> DataFrame:
     dbutils = get_dbutils(spark)
 
-    connection_string = dbutils.secrets.get(scope=args.secret_scope, key="iot-eventhub-connection-string")
-    consumer_group = dbutils.secrets.get(scope=args.secret_scope, key="iot-eventhub-consumer-group")
-    entity_path = dbutils.secrets.get(scope=args.secret_scope, key="iot-eventhub-entity-path")
-
-    full_connection = (
-        connection_string
-        if "EntityPath=" in connection_string
-        else f"{connection_string};EntityPath={entity_path}"
+    connection_string = dbutils.secrets.get(
+        scope=args.secret_scope, key="iot-eventhub-connection-string"
     )
+    consumer_group = dbutils.secrets.get(
+        scope=args.secret_scope, key="iot-eventhub-consumer-group"
+    )
+    entity_path = dbutils.secrets.get(
+        scope=args.secret_scope, key="iot-eventhub-entity-path"
+    )
+
+    full_connection = build_eventhub_connection_string(connection_string, entity_path)
 
     return (
         spark.readStream.format("eventhubs")
@@ -82,7 +75,9 @@ def read_telemetry_stream(spark: SparkSession, args: argparse.Namespace) -> Data
 
 
 def parse_envelope(raw_df: DataFrame) -> DataFrame:
-    body_json = raw_df.select(col("body").cast("string").alias("body_str"), col("enqueuedTime"))
+    body_json = raw_df.select(
+        col("body").cast("string").alias("body_str"), col("enqueuedTime")
+    )
     return body_json.select(
         from_json(col("body_str"), TRIP_SCHEMA).alias("trip"),
         col("enqueuedTime"),
@@ -115,7 +110,9 @@ def main() -> None:
     )
 
     silver_df = (
-        silver_input.groupBy(window(col("ingest_ts"), "1 minute"), col("pickup_datetime"))
+        silver_input.groupBy(
+            window(col("ingest_ts"), "1 minute"), col("pickup_datetime")
+        )
         .agg(count("*").alias("trip_count"))
         .select(
             col("pickup_datetime"),

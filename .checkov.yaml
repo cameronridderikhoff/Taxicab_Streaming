@@ -1,0 +1,24 @@
+# IaC scan (azure-pipelines.yml: bicep dir + Dockerfiles separately to avoid duplicate results).
+quiet: true
+compact: true
+evaluate-variables: true
+framework:
+  - bicep
+  - dockerfile
+skip-check:
+  # PeEx dev Key Vault vault policy (purge protection / retention).
+  - CKV_AZURE_42
+  - CKV_AZURE_109
+  # Bicep-provisioned connection strings rotate on redeploy; fixed expiration breaks IaC updates.
+  # https://learn.microsoft.com/azure/key-vault/secrets/about-secrets#secret-attributes
+  - CKV_AZURE_41
+  # Bootstrap deploys use public PaaS endpoints; Phase 3 sets publicNetworkAccess Disabled + private endpoints.
+  - CKV_AZURE_35
+  # Basic ACR: no Defender image scan/quarantine; public endpoint required for hosted CI push (no ACR PE yet).
+  - CKV_AZURE_139
+  - CKV_AZURE_163
+  - CKV_AZURE_166
+  # False positive when account name is derived via Bicep (st + prefix + suffix is valid 3–24 lowercase).
+  - CKV_AZURE_43
+  # Standard_LRS is valid replication; policy does not resolve sku.name from Bicep expressions.
+  - CKV_AZURE_206

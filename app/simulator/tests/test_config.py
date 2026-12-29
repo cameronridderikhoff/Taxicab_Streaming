@@ -4,7 +4,10 @@ from taxicab_simulator.config import SimulatorConfig
 
 
 def _base_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("IOT_DEVICE_CONNECTION_STRING", "HostName=x.azure-devices.net;DeviceId=d;SharedAccessKey=k")
+    monkeypatch.setenv(
+        "IOT_DEVICE_CONNECTION_STRING",
+        "HostName=x.azure-devices.net;DeviceId=d;SharedAccessKey=k",
+    )
 
 
 def test_from_env_requires_connection_string(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -13,13 +16,17 @@ def test_from_env_requires_connection_string(monkeypatch: pytest.MonkeyPatch) ->
         SimulatorConfig.from_env()
 
 
-def test_from_env_rejects_blank_connection_string(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_from_env_rejects_blank_connection_string(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     monkeypatch.setenv("IOT_DEVICE_CONNECTION_STRING", "   ")
     with pytest.raises(ValueError, match="IOT_DEVICE_CONNECTION_STRING"):
         SimulatorConfig.from_env()
 
 
-def test_from_env_clamps_batch_and_concurrency_to_at_least_one(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_from_env_clamps_batch_and_concurrency_to_at_least_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _base_env(monkeypatch)
     monkeypatch.setenv("SIMULATOR_BATCH_SIZE", "0")
     monkeypatch.setenv("SIMULATOR_CONCURRENCY", "-3")
@@ -56,14 +63,18 @@ def test_from_env_max_rows_optional(monkeypatch: pytest.MonkeyPatch) -> None:
     assert SimulatorConfig.from_env().max_rows == 500
 
 
-def test_from_env_csv_path_prefers_simulator_over_data(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_from_env_csv_path_prefers_simulator_over_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _base_env(monkeypatch)
     monkeypatch.setenv("DATA_CSV_PATH", "/data/from-data.csv")
     monkeypatch.setenv("SIMULATOR_CSV_PATH", "/data/from-simulator.csv")
     assert SimulatorConfig.from_env().csv_path == "/data/from-simulator.csv"
 
 
-def test_from_env_csv_path_falls_back_to_data_csv_path(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_from_env_csv_path_falls_back_to_data_csv_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _base_env(monkeypatch)
     monkeypatch.delenv("SIMULATOR_CSV_PATH", raising=False)
     monkeypatch.setenv("DATA_CSV_PATH", "/data/custom.csv")

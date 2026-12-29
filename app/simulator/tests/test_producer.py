@@ -6,7 +6,9 @@ from pathlib import Path
 from taxicab_simulator.config import SimulatorConfig
 from taxicab_simulator.producer import iter_csv_rows, row_stream
 
-FIXTURE_CSV = Path(__file__).resolve().parent.parent / "fixtures" / "yellow_tripdata_sample.csv"
+FIXTURE_CSV = (
+    Path(__file__).resolve().parent.parent / "fixtures" / "yellow_tripdata_sample.csv"
+)
 
 
 def _config(
@@ -41,7 +43,9 @@ def test_iter_csv_rows_respects_max_rows() -> None:
     assert rows[-1][0] == 1
 
 
-async def _collect_row_indices(config: SimulatorConfig, limit: int | None = None) -> list[int]:
+async def _collect_row_indices(
+    config: SimulatorConfig, limit: int | None = None
+) -> list[int]:
     collected: list[int] = []
     async for index, _row in row_stream(config):
         collected.append(index)

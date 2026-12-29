@@ -12,5 +12,6 @@ infra/bicep/main.json
 __pycache__/
 *.py[cod]
 .venv/
+.venv-ci/
 venv/
 .pytest_cache/

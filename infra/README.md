@@ -88,7 +88,13 @@ az deployment sub create \
   --parameters parameters/dev.bicepparam
 ```
 
-IaC state is ARM itself—subscription [deployment history](https://learn.microsoft.com/azure/azure-resource-manager/templates/deployment-history) records each deploy. Phase 5 CI may add an optional storage account for build artifacts only (not a Terraform-style state backend).
+IaC state is ARM itself—subscription [deployment history](https://learn.microsoft.com/azure/azure-resource-manager/templates/deployment-history) records each deploy.
+
+## Phase 5 – CI/CD
+
+[`azure-pipelines.yml`](../azure-pipelines.yml) runs Bicep build/lint, Checkov, Python tests, container builds, subscription **what-if** on PRs, and **create** on `main` using [`parameters/pipeline.bicepparam`](bicep/parameters/pipeline.bicepparam) (`adminPrincipalType = ServicePrincipal` for the pipeline identity).
+
+Setup and stage matrix: [docs/ci-cd.md](../docs/ci-cd.md).
 
 ## Tear down
 

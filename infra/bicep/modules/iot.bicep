@@ -138,6 +138,7 @@ resource secretDeviceConnectionString 'Microsoft.KeyVault/vaults/secrets@2023-07
   parent: keyVault
   name: 'iot-device-connection-string'
   properties: {
+    contentType: 'text/plain'
     value: deviceConnectionString
   }
 }
@@ -146,6 +147,7 @@ resource secretEventHubConnectionString 'Microsoft.KeyVault/vaults/secrets@2023-
   parent: keyVault
   name: 'iot-eventhub-connection-string'
   properties: {
+    contentType: 'text/plain'
     value: eventHubConnectionString
   }
 }
@@ -154,6 +156,7 @@ resource secretEventHubConsumerGroup 'Microsoft.KeyVault/vaults/secrets@2023-07-
   parent: keyVault
   name: 'iot-eventhub-consumer-group'
   properties: {
+    contentType: 'text/plain'
     value: databricksConsumerGroup
   }
 }
@@ -162,6 +165,7 @@ resource secretEventHubEntityPath 'Microsoft.KeyVault/vaults/secrets@2023-07-01'
   parent: keyVault
   name: 'iot-eventhub-entity-path'
   properties: {
+    contentType: 'text/plain'
     value: eventHubEntityPath
   }
 }

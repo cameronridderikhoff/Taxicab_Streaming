@@ -1,0 +1,330 @@
+# Taxicab Streaming — Phase 5 CI/CD (DataOps 02)
+# ARM is the IaC source of truth; each merge to main runs subscription-scoped create with a stable name.
+# Prerequisites: Azure Resource Manager service connection (Contributor on subscription or RG),
+# pipeline environment "taxicab-dev" with optional approval, and Databricks workspace access for bundle deploy.
+
+trigger:
+  branches:
+    include:
+      - main
+  tags:
+    include:
+      - v*
+
+pr:
+  branches:
+    include:
+      - main
+
+schedules:
+  - cron: "0 3 * * *"
+    displayName: Nightly validation
+    branches:
+      include:
+        - main
+    always: true
+
+parameters:
+  - name: runInfraDeploy
+    displayName: Deploy infrastructure (main only; ignored on PR)
+    type: boolean
+    default: true
+  - name: runBundleDeploy
+    displayName: Deploy Databricks bundle after infra
+    type: boolean
+    default: true
+
+variables:
+  azureServiceConnection: taxicab-azure
+  location: westeurope
+  deploymentName: taxicab-dev
+  bicepRoot: infra/bicep
+  parametersFile: infra/bicep/parameters/pipeline.bicepparam
+  imageTag: $(Build.BuildId)
+  isMainBranch: $[eq(variables['Build.SourceBranch'], 'refs/heads/main')]
+  isPullRequest: $[eq(variables['Build.Reason'], 'PullRequest')]
+  isScheduled: $[eq(variables['Build.Reason'], 'Schedule')]
+  isTagBuild: $[startsWith(variables['Build.SourceBranch'], 'refs/tags/')]
+  # Set to 'true' in a variable group when the workspace + KV RBAC for Databricks are ready.
+  enableDatabricksDeploy: "true"
+
+stages:
+  - stage: Validate
+    displayName: Validate
+    jobs:
+      - job: Bicep
+        displayName: Bicep build and lint
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+            fetchDepth: 0
+          - task: AzureCLI@2
+            displayName: az bicep build / lint
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az bicep version
+                az bicep build --file "$(bicepRoot)/main.bicep"
+                az bicep build-params --file "$(parametersFile)"
+                az bicep lint --file "$(bicepRoot)/main.bicep"
+
+      - job: IaCScan
+        displayName: Checkov
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.12"
+          - script: |
+              pip install --upgrade checkov
+              checkov -d infra/bicep --framework bicep --config-file .checkov.yaml --quiet
+              checkov \
+                -f app/simulator/Dockerfile \
+                -f app/monitoring_tap/Dockerfile \
+                --framework dockerfile \
+                --config-file .checkov.yaml \
+                --quiet
+            displayName: checkov scan (failures only)
+
+      - job: Python
+        displayName: black and pytest
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.12"
+          - script: |
+              set -euo pipefail
+              pip install -r requirements-dev.txt
+              pip install -r app/simulator/requirements.txt
+              pip install -r app/monitoring_tap/requirements.txt
+              black --check app/simulator app/monitoring_tap app/streaming
+              PYTHONPATH=app/simulator pytest -q app/simulator/tests \
+                --junitxml="$(Build.ArtifactStagingDirectory)/pytest-simulator.xml"
+              PYTHONPATH=app/streaming/src pytest -q app/streaming/tests \
+                --junitxml="$(Build.ArtifactStagingDirectory)/pytest-streaming.xml"
+            displayName: Lint and test Python apps
+          - task: PublishTestResults@2
+            condition: succeededOrFailed()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: "$(Build.ArtifactStagingDirectory)/pytest-*.xml"
+              testRunTitle: python
+              mergeTestResults: true
+
+      - job: DockerBuild
+        displayName: Docker build (no push on PR)
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - script: |
+              set -euo pipefail
+              docker build -t taxicab-simulator:ci app/simulator
+              docker build -t taxicab-monitoring-tap:ci app/monitoring_tap
+            displayName: docker build simulator images
+
+  - stage: WhatIf
+    displayName: Infrastructure what-if
+    dependsOn: Validate
+    condition: and(succeeded(), or(eq(variables.isPullRequest, true), eq(variables.isScheduled, true)))
+    jobs:
+      - job: WhatIf
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - task: AzureCLI@2
+            displayName: az deployment sub what-if
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az deployment sub what-if \
+                  --location "$(location)" \
+                  --template-file "$(bicepRoot)/main.bicep" \
+                  --parameters "$(parametersFile)"
+
+  - stage: BuildAndPush
+    displayName: Build and push container images
+    dependsOn: Validate
+    condition: and(succeeded(), eq(variables.isMainBranch, true), ne(variables.isScheduled, true))
+    jobs:
+      - job: Images
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - task: AzureCLI@2
+            displayName: Bootstrap ACR (deploy without images)
+            name: bootstrapAcr
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                az deployment sub create \
+                  --name "$(deploymentName)" \
+                  --location "$(location)" \
+                  --template-file "$(bicepRoot)/main.bicep" \
+                  --parameters "$(parametersFile)" \
+                    deployWorkloadContainers=true \
+                    simulatorImage='' \
+                    monitoringTapImage='' \
+                  --only-show-errors
+                ACR="$(az deployment sub show --name "$(deploymentName)" \
+                  --query properties.outputs.acrLoginServer.value -o tsv)"
+                echo "##vso[task.setvariable variable=acrLoginServer;isOutput=true]${ACR}"
+          - task: AzureCLI@2
+            displayName: docker build and push
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                ACR="$(az deployment sub show --name "$(deploymentName)" \
+                  --query properties.outputs.acrLoginServer.value -o tsv)"
+                REGISTRY="${ACR%%.*}"
+                az acr login --name "$REGISTRY"
+                SIM_IMAGE="${ACR}/taxicab-simulator:$(imageTag)"
+                TAP_IMAGE="${ACR}/taxicab-monitoring-tap:$(imageTag)"
+                docker build -t "$SIM_IMAGE" -t "${ACR}/taxicab-simulator:latest" app/simulator
+                docker build -t "$TAP_IMAGE" -t "${ACR}/taxicab-monitoring-tap:latest" app/monitoring_tap
+                docker push "$SIM_IMAGE"
+                docker push "${ACR}/taxicab-simulator:latest"
+                docker push "$TAP_IMAGE"
+                docker push "${ACR}/taxicab-monitoring-tap:latest"
+                echo "##vso[task.setvariable variable=simulatorImage;isOutput=true]$SIM_IMAGE"
+                echo "##vso[task.setvariable variable=monitoringTapImage;isOutput=true]$TAP_IMAGE"
+            name: pushImages
+
+  - stage: DeployInfra
+    displayName: Deploy infrastructure
+    dependsOn: BuildAndPush
+    condition: |
+      and(
+        succeeded(),
+        eq(variables.isMainBranch, true),
+        ne(variables.isScheduled, true),
+        eq('${{ parameters.runInfraDeploy }}', true)
+      )
+    jobs:
+      - deployment: Infra
+        displayName: Subscription deployment
+        environment: taxicab-dev
+        pool:
+          vmImage: ubuntu-latest
+        variables:
+          simulatorImage: $[ stageDependencies.BuildAndPush.Images.outputs['pushImages.simulatorImage'] ]
+          monitoringTapImage: $[ stageDependencies.BuildAndPush.Images.outputs['pushImages.monitoringTapImage'] ]
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - task: AzureCLI@2
+                  displayName: az deployment sub create
+                  inputs:
+                    azureSubscription: $(azureServiceConnection)
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      az deployment sub create \
+                        --name "$(deploymentName)" \
+                        --location "$(location)" \
+                        --template-file "$(bicepRoot)/main.bicep" \
+                        --parameters "$(parametersFile)" \
+                          deployWorkloadContainers=true \
+                          simulatorImage="$(simulatorImage)" \
+                          monitoringTapImage="$(monitoringTapImage)"
+                      az deployment sub show --name "$(deploymentName)" \
+                        --query properties.outputs -o json
+  - stage: DeployDatabricks
+    displayName: Databricks bundle
+    dependsOn: DeployInfra
+    condition: |
+      and(
+        succeeded(),
+        eq(variables.isMainBranch, true),
+        ne(variables.isScheduled, true),
+        eq('${{ parameters.runInfraDeploy }}', true),
+        eq('${{ parameters.runBundleDeploy }}', true),
+        eq(variables.enableDatabricksDeploy, 'true')
+      )
+    jobs:
+      - job: Bundle
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+          - task: UsePythonVersion@0
+            inputs:
+              versionSpec: "3.12"
+          - bash: |
+              set -euo pipefail
+              curl -fsSL https://raw.githubusercontent.com/databricks/setup-cli/main/install.sh | sh
+              echo "##vso[task.prependpath]$HOME/.databricks/bin"
+              databricks -v
+            displayName: Install Databricks CLI
+          - task: AzureCLI@2
+            displayName: databricks bundle validate and deploy
+            inputs:
+              azureSubscription: $(azureServiceConnection)
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                OUTPUTS="$(az deployment sub show --name "$(deploymentName)" --query properties.outputs -o json)"
+                WORKSPACE_HOST="$(echo "$OUTPUTS" | jq -r .databricksWorkspaceUrl.value)"
+                KV_ID="$(echo "$OUTPUTS" | jq -r .keyVaultId.value)"
+                KV_URI="$(echo "$OUTPUTS" | jq -r .keyVaultUri.value)"
+                STORAGE="$(echo "$OUTPUTS" | jq -r .storageAccountName.value)"
+                if [[ ! "$WORKSPACE_HOST" == https://* ]]; then
+                  WORKSPACE_HOST="https://${WORKSPACE_HOST}"
+                fi
+                export DATABRICKS_HOST="$WORKSPACE_HOST"
+                databricks auth login --host "$WORKSPACE_HOST" --azure-cli
+                cd app/streaming
+                databricks bundle validate -t dev \
+                  --var "workspace_host=${WORKSPACE_HOST}" \
+                  --var "key_vault_id=${KV_ID}" \
+                  --var "key_vault_dns=${KV_URI}" \
+                  --var "storage_account=${STORAGE}"
+                databricks bundle deploy -t dev \
+                  --var "workspace_host=${WORKSPACE_HOST}" \
+                  --var "key_vault_id=${KV_ID}" \
+                  --var "key_vault_dns=${KV_URI}" \
+                  --var "storage_account=${STORAGE}"
+
+  - stage: ReleaseNotes
+    displayName: Release notes
+    dependsOn:
+      - Validate
+    condition: and(succeeded(), eq(variables.isTagBuild, true))
+    jobs:
+      - job: Notes
+        pool:
+          vmImage: ubuntu-latest
+        steps:
+          - checkout: self
+            fetchDepth: 0
+          - bash: |
+              chmod +x scripts/ci/release-notes.sh
+              scripts/ci/release-notes.sh "$(Build.ArtifactStagingDirectory)/release-notes.md"
+            displayName: Generate release notes
+          - publish: $(Build.ArtifactStagingDirectory)/release-notes.md
+            artifact: release-notes
+            displayName: Publish release notes artifact

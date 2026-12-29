@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {
+    "project": {
+      "value": "taxicab"
+    },
+    "environment": {
+      "value": "dev"
+    },
+    "servicebusCapacity": {
+      "value": 1
+    },
+    "enablePrivateNetworking": {
+      "value": true
+    },
+    "deployWorkloadContainers": {
+      "value": false
+    },
+    "simulatorImage": {
+      "value": ""
+    },
+    "monitoringTapImage": {
+      "value": ""
+    }
+  }
+}

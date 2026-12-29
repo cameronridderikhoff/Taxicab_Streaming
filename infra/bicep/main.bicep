@@ -48,6 +48,17 @@ param tags object = {
   purpose: 'peex-pet-project'
 }
 
+@description('Object ID for Key Vault Secrets Officer (defaults to the deploying identity; override for cross-identity CI).')
+param adminObjectId string = deployer().objectId
+
+@description('Principal type for Key Vault admin RBAC (use ServicePrincipal when deploying from Azure DevOps).')
+@allowed([
+  'User'
+  'Group'
+  'ServicePrincipal'
+])
+param adminPrincipalType string = 'User'
+
 var namePrefix = '${project}-${environment}'
 // Globally-unique resources (storage, key vault, service bus) get a short suffix.
 var suffix = take(uniqueString(subscription().id, project, environment, location), 5)
@@ -98,7 +109,8 @@ module security 'modules/security.bicep' = {
     suffix: suffix
     location: location
     tenantId: deployer().tenantId
-    adminObjectId: deployer().objectId
+    adminObjectId: adminObjectId
+    adminPrincipalType: adminPrincipalType
     logAnalyticsId: monitoring.outputs.workspaceId
     restrictPublicNetworkAccess: enablePrivateNetworking
     tags: mergedTags

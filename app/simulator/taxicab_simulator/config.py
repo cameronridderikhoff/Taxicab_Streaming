@@ -27,7 +27,11 @@ class SimulatorConfig:
         concurrency = max(1, int(os.environ.get("SIMULATOR_CONCURRENCY", "1")))
         max_rows_raw = os.environ.get("SIMULATOR_MAX_ROWS", "").strip()
         max_rows = int(max_rows_raw) if max_rows_raw else None
-        loop_forever = os.environ.get("SIMULATOR_LOOP", "true").lower() in ("1", "true", "yes")
+        loop_forever = os.environ.get("SIMULATOR_LOOP", "true").lower() in (
+            "1",
+            "true",
+            "yes",
+        )
 
         csv_path = os.environ.get(
             "SIMULATOR_CSV_PATH",

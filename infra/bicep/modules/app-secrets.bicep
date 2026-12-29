@@ -18,6 +18,7 @@ resource secretServiceBusListen 'Microsoft.KeyVault/vaults/secrets@2023-07-01' =
   parent: keyVault
   name: 'servicebus-listen-connection-string'
   properties: {
+    contentType: 'text/plain'
     value: serviceBusListenConnectionString
   }
 }

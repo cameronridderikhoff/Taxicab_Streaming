@@ -40,11 +40,15 @@ def run_consumer(config: MonitoringTapConfig) -> None:
                     logger.info("monitoring-tap message=%s body=%s", received, body)
                 if received % 500 == 0:
                     elapsed = max(time.monotonic() - start, 0.001)
-                    logger.info("monitoring-tap throughput=%.1f msg/s", received / elapsed)
+                    logger.info(
+                        "monitoring-tap throughput=%.1f msg/s", received / elapsed
+                    )
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+    )
     run_consumer(MonitoringTapConfig.from_env())
 
 

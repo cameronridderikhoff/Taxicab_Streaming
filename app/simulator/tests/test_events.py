@@ -51,7 +51,9 @@ def test_row_to_trip_event_invalid_fare_raises() -> None:
 
 
 def test_serialize_trip_event_is_compact_json_utf8() -> None:
-    payload = serialize_trip_event({"trip_id": "1-0", "fare_amount": 9.0, "pickup_datetime": "x"})
+    payload = serialize_trip_event(
+        {"trip_id": "1-0", "fare_amount": 9.0, "pickup_datetime": "x"}
+    )
     data = json.loads(payload.decode("utf-8"))
     assert data["trip_id"] == "1-0"
     assert " " not in payload.decode("utf-8")

@@ -1,0 +1,3 @@
+# CI: lint + tests for Python apps (install alongside each app's requirements.txt).
+black~=24.10
+pytest~=8.3

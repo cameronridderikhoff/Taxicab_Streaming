@@ -9,7 +9,9 @@ Azure **subscription resources** (IoT Hub, Databricks workspace, ADLS, Service B
 ```
 app/streaming/
   databricks.yml              # Bundle: secret scope, job, cluster autoscaling, job parameters
+  src/medallion_stream_lib.py # Pure helpers (CI unit tests; wheel-friendly)
   src/medallion_stream.py     # IoT EH-compatible source -> bronze/silver/gold Delta on ADLS
+  tests/                      # pytest for CLI helpers and schema (CI); optional pyspark local test
   config/dev.example.env      # Template for bundle variables after Bicep deploy
   README.md
 ```
@@ -92,8 +94,10 @@ databricks bundle run medallion_stream -t dev
 
 ### CI / service principal (Phase 5)
 
-- **Bicep**: deployment service principal needs Contributor on the RG; pass `adminPrincipalType = ServicePrincipal` via parameters when deploying Key Vault RBAC for the pipeline identity.
-- **Bundle**: use a service principal or managed identity with workspace access; set `DATABRICKS_HOST` and Azure credentials in the pipeline. The Key Vault step above must use the same Databricks first-party app object ID in your tenant.
+See [docs/ci-cd.md](../../docs/ci-cd.md). The [`azure-pipelines.yml`](../../azure-pipelines.yml) deploy stage runs `databricks bundle validate` and `deploy` after Bicep outputs are read from deployment `taxicab-dev`.
+
+- **Bicep**: pipeline uses [`infra/bicep/parameters/pipeline.bicepparam`](../../infra/bicep/parameters/pipeline.bicepparam) with `adminPrincipalType = ServicePrincipal`.
+- **Bundle**: Databricks CLI authenticates with `databricks auth login --azure-cli` in the pipeline task.
 
 ## Tuning knobs (Streaming 02)
 
@@ -106,6 +110,12 @@ Override at deploy or run time via bundle/job parameters:
 | `watermark_delay` | Late-data tolerance (silver path) |
 | `shuffle_partitions` | Shuffle parallelism |
 | `cluster_min_workers` / `cluster_max_workers` | Job cluster autoscaling bounds |
+
+## Testing
+
+CI runs **black** and **pytest** on `src/` and `tests/`. Tests cover job parameters, Event Hubs connection-string merging, and the trip JSON schema without a Databricks cluster. An optional `test_parse_envelope_maps_json_fields` runs when `pyspark` is installed locally.
+
+If you later package this job as a **Databricks wheel**, keep pure helpers (parsing, connection strings, argparse) in importable modules and reuse the same unit tests. Reserve end-to-end streaming checks (three concurrent queries, Delta checkpoints) for workspace runs—not slow Spark integration in every PR.
 
 ## Phase note
 

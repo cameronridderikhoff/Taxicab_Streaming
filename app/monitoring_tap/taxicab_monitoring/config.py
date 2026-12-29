@@ -20,7 +20,9 @@ class MonitoringTapConfig:
         return MonitoringTapConfig(
             connection_string=connection,
             topic_name=os.environ.get("SERVICEBUS_TOPIC_NAME", "taxi-trips"),
-            subscription_name=os.environ.get("SERVICEBUS_SUBSCRIPTION_NAME", "monitoring-tap"),
+            subscription_name=os.environ.get(
+                "SERVICEBUS_SUBSCRIPTION_NAME", "monitoring-tap"
+            ),
             prefetch_count=int(os.environ.get("SERVICEBUS_PREFETCH_COUNT", "0")),
             max_wait_seconds=int(os.environ.get("SERVICEBUS_MAX_WAIT_SECONDS", "30")),
         )

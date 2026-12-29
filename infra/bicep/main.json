@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.50.24.23643",
-      "templateHash": "10644466496288298770"
+      "templateHash": "4196747747013919631"
     }
   },
   "parameters": {
@@ -99,6 +99,25 @@
       },
       "metadata": {
         "description": "Common tags applied to all resources."
+      }
+    },
+    "adminObjectId": {
+      "type": "string",
+      "defaultValue": "[deployer().objectId]",
+      "metadata": {
+        "description": "Object ID for Key Vault Secrets Officer (defaults to the deploying identity; override for cross-identity CI)."
+      }
+    },
+    "adminPrincipalType": {
+      "type": "string",
+      "defaultValue": "User",
+      "allowedValues": [
+        "User",
+        "Group",
+        "ServicePrincipal"
+      ],
+      "metadata": {
+        "description": "Principal type for Key Vault admin RBAC (use ServicePrincipal when deploying from Azure DevOps)."
       }
     }
   },
@@ -514,7 +533,10 @@
             "value": "[deployer().tenantId]"
           },
           "adminObjectId": {
-            "value": "[deployer().objectId]"
+            "value": "[parameters('adminObjectId')]"
+          },
+          "adminPrincipalType": {
+            "value": "[parameters('adminPrincipalType')]"
           },
           "logAnalyticsId": {
             "value": "[reference(extensionResourceId(format('/subscriptions/{0}/resourceGroups/{1}', subscription().subscriptionId, format('rg-{0}', variables('namePrefix'))), 'Microsoft.Resources/deployments', 'monitoring-deployment'), '2025-04-01').outputs.workspaceId.value]"
@@ -714,7 +736,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.50.24.23643",
-              "templateHash": "1435040248123499331"
+              "templateHash": "13160954216916282560"
             }
           },
           "parameters": {
@@ -770,7 +792,11 @@
                 "isHnsEnabled": true,
                 "minimumTlsVersion": "TLS1_2",
                 "allowBlobPublicAccess": false,
-                "publicNetworkAccess": "[if(parameters('restrictPublicNetworkAccess'), 'Disabled', 'Enabled')]"
+                "publicNetworkAccess": "[if(parameters('restrictPublicNetworkAccess'), 'Disabled', 'Enabled')]",
+                "networkAcls": {
+                  "defaultAction": "[if(parameters('restrictPublicNetworkAccess'), 'Deny', 'Allow')]",
+                  "bypass": "AzureServices"
+                }
               }
             },
             {
@@ -1075,7 +1101,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.50.24.23643",
-              "templateHash": "9434732174716282789"
+              "templateHash": "4267927055608194187"
             }
           },
           "parameters": {
@@ -1104,6 +1130,7 @@
               "apiVersion": "2023-07-01",
               "name": "[format('{0}/{1}', parameters('keyVaultName'), 'servicebus-listen-connection-string')]",
               "properties": {
+                "contentType": "text/plain",
                 "value": "[format('Endpoint=sb://{0}.servicebus.windows.net/;SharedAccessKeyName=app-listen;SharedAccessKey={1}', parameters('serviceBusNamespaceName'), listKeys(parameters('serviceBusListenRuleId'), '2022-10-01-preview').primaryKey)]"
               }
             }
@@ -1165,7 +1192,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.50.24.23643",
-              "templateHash": "13875598319576531614"
+              "templateHash": "15174286338225037751"
             }
           },
           "parameters": {
@@ -1341,6 +1368,7 @@
               "apiVersion": "2023-07-01",
               "name": "[format('{0}/{1}', parameters('keyVaultName'), 'iot-device-connection-string')]",
               "properties": {
+                "contentType": "text/plain",
                 "value": "[format('HostName={0};DeviceId={1};SharedAccessKey={2}', reference(resourceId('Microsoft.Devices/IotHubs', variables('iotHubName')), '2023-06-30').hostName, parameters('deviceId'), listKeys(resourceId('Microsoft.Devices/IotHubs/devices', variables('iotHubName'), parameters('deviceId')), '2023-06-30').primaryKey)]"
               },
               "dependsOn": [
@@ -1353,6 +1381,7 @@
               "apiVersion": "2023-07-01",
               "name": "[format('{0}/{1}', parameters('keyVaultName'), 'iot-eventhub-connection-string')]",
               "properties": {
+                "contentType": "text/plain",
                 "value": "[format('HostName={0};SharedAccessKeyName=service;SharedAccessKey={1}', reference(resourceId('Microsoft.Devices/IotHubs', variables('iotHubName')), '2023-06-30').hostName, first(filter(listKeys(resourceId('Microsoft.Devices/IotHubs', variables('iotHubName')), '2023-06-30').value, lambda('policy', equals(lambdaVariables('policy').keyName, 'service')))).primaryKey)]"
               },
               "dependsOn": [
@@ -1364,6 +1393,7 @@
               "apiVersion": "2023-07-01",
               "name": "[format('{0}/{1}', parameters('keyVaultName'), 'iot-eventhub-consumer-group')]",
               "properties": {
+                "contentType": "text/plain",
                 "value": "[parameters('databricksConsumerGroup')]"
               }
             },
@@ -1372,6 +1402,7 @@
               "apiVersion": "2023-07-01",
               "name": "[format('{0}/{1}', parameters('keyVaultName'), 'iot-eventhub-entity-path')]",
               "properties": {
+                "contentType": "text/plain",
                 "value": "[variables('eventHubEntityPath')]"
               }
             }
