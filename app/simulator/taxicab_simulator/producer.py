@@ -7,11 +7,12 @@ import csv
 import logging
 import time
 from collections.abc import AsyncIterator, Iterator
-from typing import Any
-
-from azure.iot.device import IoTHubDeviceClient
+from typing import TYPE_CHECKING, Any
 
 from taxicab_simulator.config import SimulatorConfig
+
+if TYPE_CHECKING:
+    from azure.iot.device import IoTHubDeviceClient
 from taxicab_simulator.events import row_to_trip_event, serialize_trip_event
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,8 @@ async def row_stream(config: SimulatorConfig) -> AsyncIterator[tuple[int, dict[s
 
 class TripSimulator:
     def __init__(self, config: SimulatorConfig) -> None:
+        from azure.iot.device import IoTHubDeviceClient
+
         self._config = config
         self._client = IoTHubDeviceClient.create_from_connection_string(config.connection_string)
         self._sent = 0
